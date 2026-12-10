@@ -1,5 +1,3 @@
-//Wrapper which contains a VBO, VAO, EBO
-
 #pragma once
 
 #include "common.h"
@@ -9,8 +7,6 @@
 
 namespace Gyros {
 
-	// type is an OpenGL type enum (GL_FLOAT, GL_INT, ...), amount is the component count (1-4),
-	// offset is in bytes from the start of a vertex.
 	struct VertexAttribute {
 		DWORD type;
 		DWORD amount;
@@ -24,9 +20,10 @@ namespace Gyros {
 
 	class VertexContainer {
 	private:
-		DWORD m_bufferID[3]; // VAO, VBO, EBO
+		DWORD m_bufferID[3];
 		GeometryType m_geometryType;
 		DWORD m_indicesAmount = 0;
+		DWORD m_attributeCount = 0;
 
 	public:
 		VertexContainer(GeometryType geometryType = GeometryType::TRIANGLES);
@@ -47,5 +44,7 @@ namespace Gyros {
 		void Draw();
 
 		static VertexContainer LoadMesh(const std::filesystem::path& filePath);
+		static VertexContainer CreateFullscreenTriangle();
+		static VertexContainer CreateSphere(DWORD segments = 64, DWORD rings = 32);
 	};
 }

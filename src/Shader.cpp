@@ -1,4 +1,5 @@
 #include "Shader.h"
+#include "Gyros.h"
 
 #include <glad/glad.h>
 #include <glm/gtc/type_ptr.hpp>
@@ -13,12 +14,17 @@ namespace Gyros {
 
 	static GLuint s_boundProgram = 0;
 
+	void ResetBoundProgram() {
+		s_boundProgram = 0;
+	}
+
 	static void DeleteProgram(GLuint program) {
 		if (program == 0)
 			return;
 		if (program == s_boundProgram)
 			s_boundProgram = 0;
-		glDeleteProgram(program);
+		if (Gyros::HasContext())
+			glDeleteProgram(program);
 	}
 
 	static std::string GetShaderLog(GLuint shader) {
@@ -51,8 +57,7 @@ namespace Gyros {
 
 		GLint success = GL_FALSE;
 		glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
-		if (success != GL_TRUE)
-		{
+		if (success != GL_TRUE) {
 			std::string log = GetShaderLog(shader);
 			glDeleteShader(shader);
 			throw std::runtime_error(std::string(stageName) + " shader compilation failed:\n" + log);
@@ -65,19 +70,15 @@ namespace Gyros {
 		GLuint vertex = CompileShader(GL_VERTEX_SHADER, vertexSrc, "Vertex");
 
 		GLuint fragment = 0;
-		try
-		{
+		try {
 			fragment = CompileShader(GL_FRAGMENT_SHADER, fragmentSrc, "Fragment");
-		}
-		catch (...)
-		{
+		} catch (...) {
 			glDeleteShader(vertex);
 			throw;
 		}
 
 		GLuint program = glCreateProgram();
-		if (program == 0)
-		{
+		if (program == 0) {
 			glDeleteShader(vertex);
 			glDeleteShader(fragment);
 			throw std::runtime_error("glCreateProgram failed (no OpenGL context?)");
@@ -87,7 +88,6 @@ namespace Gyros {
 		glAttachShader(program, fragment);
 		glLinkProgram(program);
 
-		// The program keeps the compiled code; the shader objects are no longer needed.
 		glDetachShader(program, vertex);
 		glDetachShader(program, fragment);
 		glDeleteShader(vertex);
@@ -95,8 +95,7 @@ namespace Gyros {
 
 		GLint success = GL_FALSE;
 		glGetProgramiv(program, GL_LINK_STATUS, &success);
-		if (success != GL_TRUE)
-		{
+		if (success != GL_TRUE) {
 			std::string log = GetProgramLog(program);
 			glDeleteProgram(program);
 			throw std::runtime_error("Shader program linking failed:\n" + log);
@@ -107,8 +106,13 @@ namespace Gyros {
 
 	static std::string ReadFile(const std::filesystem::path& path) {
 		std::ifstream file(path, std::ios::binary);
-		if (!file)
-			throw std::runtime_error("Failed to open shader file: " + path.string());
+		if (!file) {
+			std::error_code error;
+			std::filesystem::path absolute = std::filesystem::absolute(path, error);
+			std::string reason = std::filesystem::exists(path, error) ? "file exists but could not be read" : "file not found";
+			throw std::runtime_error("Failed to open shader file " + path.string() + " (" + reason + "; looked at " + absolute.string()
+				+ ", working directory " + std::filesystem::current_path(error).string() + ")");
+		}
 
 		std::ostringstream contents;
 		contents << file.rdbuf();
@@ -116,18 +120,14 @@ namespace Gyros {
 	}
 
 	Shader Shader::LoadShader(const std::filesystem::path& sourcePath) {
-		// += appends to the filename, so names containing dots keep their full name.
 		std::filesystem::path vertexPath = sourcePath;
 		vertexPath += ".vert";
 		std::filesystem::path fragmentPath = sourcePath;
 		fragmentPath += ".frag";
 
-		try
-		{
+		try {
 			return Shader(ReadFile(vertexPath), ReadFile(fragmentPath));
-		}
-		catch (const std::exception& e)
-		{
+		} catch (const std::exception& e) {
 			throw std::runtime_error(sourcePath.string() + ": " + e.what());
 		}
 	}
@@ -140,8 +140,7 @@ namespace Gyros {
 	}
 
 	Shader& Shader::operator=(Shader&& other) noexcept {
-		if (this != &other)
-		{
+		if (this != &other) {
 			DeleteProgram(m_id);
 			m_id = std::exchange(other.m_id, 0);
 		}
@@ -153,13 +152,14 @@ namespace Gyros {
 		s_boundProgram = m_id;
 	}
 
-	// glUniform* writes to the bound program, so setting a uniform on an unbound shader
-	// would silently modify a different one. A location of -1 (unknown or optimized-out
-	// uniform) is silently ignored by OpenGL.
 	static GLint Locate(GLuint program, const std::string& uniformID) {
 		if (program == 0 || program != s_boundProgram)
 			throw std::logic_error("SetUniform(\"" + uniformID + "\") called on a shader that is not bound; call Use() first");
 		return glGetUniformLocation(program, uniformID.c_str());
+	}
+
+	void Shader::SetUniform(const std::string& uniformID, int value) {
+		glUniform1i(Locate(m_id, uniformID), value);
 	}
 
 	void Shader::SetUniform(const std::string& uniformID, float value) {

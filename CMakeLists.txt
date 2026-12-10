@@ -87,7 +87,7 @@ add_executable(Gyros ${GYROS_SOURCES} ${GYROS_HEADERS})
 
 target_include_directories(Gyros PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(Gyros PRIVATE glfw glad glm::glm stb_image assimp::assimp opengl32)
-target_compile_definitions(Gyros PRIVATE GLFW_INCLUDE_NONE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_definitions(Gyros PRIVATE GLFW_INCLUDE_NONE NOMINMAX WIN32_LEAN_AND_MEAN GYROS_RESOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 
 if(MSVC)
     target_compile_options(Gyros PRIVATE /W4 /permissive- /utf-8 /MP)

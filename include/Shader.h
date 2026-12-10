@@ -19,12 +19,9 @@ namespace Gyros {
 		Shader(Shader&& other) noexcept;
 		Shader& operator=(Shader&& other) noexcept;
 
-		DWORD GetID() const {
-			return m_id;
-		}
-
 		void Use();
 
+		void SetUniform(const std::string& uniformID, int value);
 		void SetUniform(const std::string& uniformID, float value);
 		void SetUniform(const std::string& uniformID, const glm::vec2& value);
 		void SetUniform(const std::string& uniformID, const glm::vec3& value);

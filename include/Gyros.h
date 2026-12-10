@@ -2,15 +2,18 @@
 
 #include "Camera.h"
 #include "Event.h"
+#include "RenderState.h"
 
 #include <glm/glm.hpp>
 #include <string>
 
 namespace Gyros {
 
-	// Creates the window and OpenGL context, then starts reading console input.
 	void Init(unsigned int width, unsigned int height, const std::string& title);
 	void Exit();
+
+	bool HasContext();
+	glm::ivec2 GetFramebufferSize();
 
 	EventDispatcher& GetEventDispatcher();
 	FreeCamera& GetCamera();
@@ -18,6 +21,8 @@ namespace Gyros {
 	bool ShouldClose();
 	void StartFrame();
 	void EndFrame();
+
+	void BindScreen(bool depthTest = true, bool stencilTest = false, bool srgb = false, BlendMode blend = BlendMode::NONE);
 
 	enum WindowEventType : DWORD {
 		WINDOW_RESIZE_EVENT = 1,
@@ -27,23 +32,23 @@ namespace Gyros {
 		MOUSE_SCROLL_EVENT,
 	};
 
-	struct WindowResizePaylod {
+	struct WindowResizePayload {
 		int width, height;
 	};
 
-	struct KeyUsePaylod {
+	struct KeyUsePayload {
 		int keyCode, action;
 	};
 
-	struct MouseButtonUsePaylod {
+	struct MouseButtonUsePayload {
 		int button, action;
 	};
 
-	struct MouseMovePaylod {
+	struct MouseMovePayload {
 		float x, y;
 	};
 
-	struct MouseScrollPaylod {
+	struct MouseScrollPayload {
 		float scrollX, scrollY;
 	};
 }

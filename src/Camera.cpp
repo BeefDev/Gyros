@@ -4,7 +4,6 @@
 
 namespace Gyros {
 
-	// Inverse of the camera's world transform: transposed rotation, then the rotated negative position.
 	glm::mat4 FreeCamera::GetView() const {
 		glm::mat3 inverseRotation = glm::transpose(orientation);
 		glm::mat4 view(inverseRotation);

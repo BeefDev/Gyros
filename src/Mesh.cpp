@@ -1,10 +1,12 @@
 #include "Mesh.h"
+#include "Gyros.h"
 
 #include <glad/glad.h>
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -20,18 +22,27 @@ namespace Gyros {
 			throw std::logic_error(std::string("VertexContainer::") + function + " called on a container that is not bound; call Bind() first");
 	}
 
+	void ResetBoundVAO() {
+		s_boundVAO = 0;
+	}
+
 	static void DeleteBuffers(DWORD (&ids)[3]) {
 		if (ids[VAO] != 0 && ids[VAO] == s_boundVAO)
 			s_boundVAO = 0;
 
-		glDeleteVertexArrays(1, &ids[VAO]);
-		glDeleteBuffers(2, &ids[VBO]);
+		if (Gyros::HasContext()) {
+			if (ids[VAO] != 0)
+				glDeleteVertexArrays(1, &ids[VAO]);
+			if (ids[VBO] != 0)
+				glDeleteBuffers(1, &ids[VBO]);
+			if (ids[EBO] != 0)
+				glDeleteBuffers(1, &ids[EBO]);
+		}
 		ids[VAO] = ids[VBO] = ids[EBO] = 0;
 	}
 
 	static GLsizei TypeSize(DWORD type) {
-		switch (type)
-		{
+		switch (type) {
 		case GL_BYTE:
 		case GL_UNSIGNED_BYTE:  return 1;
 		case GL_SHORT:
@@ -51,8 +62,7 @@ namespace Gyros {
 	}
 
 	static GLenum ToGLMode(GeometryType type) {
-		switch (type)
-		{
+		switch (type) {
 		case GeometryType::POINTS: return GL_POINTS;
 		case GeometryType::LINES:  return GL_LINES;
 		default:                   return GL_TRIANGLES;
@@ -63,8 +73,7 @@ namespace Gyros {
 		glGenVertexArrays(1, &m_bufferID[VAO]);
 		glGenBuffers(2, &m_bufferID[VBO]);
 
-		if (m_bufferID[VAO] == 0 || m_bufferID[VBO] == 0 || m_bufferID[EBO] == 0)
-		{
+		if (m_bufferID[VAO] == 0 || m_bufferID[VBO] == 0 || m_bufferID[EBO] == 0) {
 			DeleteBuffers(m_bufferID);
 			throw std::runtime_error("Failed to create VAO/VBO/EBO (no OpenGL context?)");
 		}
@@ -77,17 +86,18 @@ namespace Gyros {
 	VertexContainer::VertexContainer(VertexContainer&& other) noexcept
 		: m_bufferID{ std::exchange(other.m_bufferID[VAO], 0), std::exchange(other.m_bufferID[VBO], 0), std::exchange(other.m_bufferID[EBO], 0) },
 		  m_geometryType(other.m_geometryType),
-		  m_indicesAmount(std::exchange(other.m_indicesAmount, 0)) {
+		  m_indicesAmount(std::exchange(other.m_indicesAmount, 0)),
+		  m_attributeCount(std::exchange(other.m_attributeCount, 0)) {
 	}
 
 	VertexContainer& VertexContainer::operator=(VertexContainer&& other) noexcept {
-		if (this != &other)
-		{
+		if (this != &other) {
 			DeleteBuffers(m_bufferID);
 			for (int i = 0; i < 3; i++)
 				m_bufferID[i] = std::exchange(other.m_bufferID[i], 0);
 			m_geometryType = other.m_geometryType;
 			m_indicesAmount = std::exchange(other.m_indicesAmount, 0);
+			m_attributeCount = std::exchange(other.m_attributeCount, 0);
 		}
 		return *this;
 	}
@@ -106,7 +116,6 @@ namespace Gyros {
 		glBufferData(GL_ARRAY_BUFFER, size, data, GL_STATIC_DRAW);
 	}
 
-	// The element buffer binding is stored in the VAO, which is why the container must be bound.
 	void VertexContainer::UploadIndices(DWORD amount, DWORD* indices) {
 		RequireBound(m_bufferID[VAO], "UploadIndices");
 		if (amount == 0 || !indices)
@@ -117,16 +126,18 @@ namespace Gyros {
 		m_indicesAmount = amount;
 	}
 
-	// Attribute i of the layout goes to shader location i. Vertices are assumed tightly packed,
-	// so the stride is the end of the furthest attribute.
 	void VertexContainer::SetLayout(const std::vector<VertexAttribute>& layout) {
 		RequireBound(m_bufferID[VAO], "SetLayout");
 		if (layout.empty())
 			throw std::invalid_argument("VertexContainer::SetLayout: layout is empty");
 
+		GLint maxAttributes = 0;
+		glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &maxAttributes);
+		if (layout.size() > static_cast<size_t>(maxAttributes))
+			throw std::invalid_argument("VertexContainer::SetLayout: layout has " + std::to_string(layout.size()) + " attributes but the maximum is " + std::to_string(maxAttributes));
+
 		GLsizei stride = 0;
-		for (const VertexAttribute& attribute : layout)
-		{
+		for (const VertexAttribute& attribute : layout) {
 			if (attribute.amount < 1 || attribute.amount > 4)
 				throw std::invalid_argument("VertexAttribute amount must be between 1 and 4, got " + std::to_string(attribute.amount));
 			stride = std::max(stride, static_cast<GLsizei>(attribute.offset) + TypeSize(attribute.type) * static_cast<GLsizei>(attribute.amount));
@@ -134,8 +145,7 @@ namespace Gyros {
 
 		glBindBuffer(GL_ARRAY_BUFFER, m_bufferID[VBO]);
 
-		for (GLuint i = 0; i < layout.size(); i++)
-		{
+		for (GLuint i = 0; i < layout.size(); i++) {
 			const VertexAttribute& attribute = layout[i];
 			const void* offset = reinterpret_cast<const void*>(static_cast<uintptr_t>(attribute.offset));
 
@@ -149,6 +159,10 @@ namespace Gyros {
 			else
 				glDisableVertexAttribArray(i);
 		}
+
+		for (GLuint i = static_cast<GLuint>(layout.size()); i < m_attributeCount; i++)
+			glDisableVertexAttribArray(i);
+		m_attributeCount = static_cast<DWORD>(layout.size());
 	}
 
 	void VertexContainer::Draw() {
@@ -202,5 +216,55 @@ namespace Gyros {
 		container.UploadIndices(static_cast<DWORD>(indices.size()), indices.data());
 		container.SetLayout({ { GL_FLOAT, 3, 0 }, { GL_FLOAT, 3, 3 * sizeof(float) } });
 		return container;
+	}
+
+	VertexContainer VertexContainer::CreateFullscreenTriangle() {
+		std::vector<float> positions = { -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f };
+		std::vector<DWORD> indices = { 0, 1, 2 };
+
+		VertexContainer triangle(GeometryType::TRIANGLES);
+		triangle.Bind();
+		triangle.UploadData(static_cast<DWORD>(positions.size() * sizeof(float)), positions.data());
+		triangle.UploadIndices(static_cast<DWORD>(indices.size()), indices.data());
+		triangle.SetLayout({ { GL_FLOAT, 2, 0 } });
+		return triangle;
+	}
+
+	VertexContainer VertexContainer::CreateSphere(DWORD segments, DWORD rings) {
+		if (segments < 3 || rings < 2) {
+			throw std::invalid_argument("VertexContainer::CreateSphere needs at least 3 segments and 2 rings");
+		}
+
+		const float pi = 3.14159265358979f;
+		std::vector<float> vertices;
+		std::vector<DWORD> indices;
+		vertices.reserve(static_cast<size_t>(rings + 1) * (segments + 1) * 6);
+		indices.reserve(static_cast<size_t>(rings) * segments * 6);
+
+		for (DWORD ring = 0; ring <= rings; ring++) {
+			float theta = pi * static_cast<float>(ring) / static_cast<float>(rings);
+			for (DWORD segment = 0; segment <= segments; segment++) {
+				float phi = 2.0f * pi * static_cast<float>(segment) / static_cast<float>(segments);
+				float x = std::sin(theta) * std::cos(phi);
+				float y = std::cos(theta);
+				float z = std::sin(theta) * std::sin(phi);
+				vertices.insert(vertices.end(), { x, y, z, x, y, z });
+			}
+		}
+
+		for (DWORD ring = 0; ring < rings; ring++) {
+			for (DWORD segment = 0; segment < segments; segment++) {
+				DWORD current = ring * (segments + 1) + segment;
+				DWORD below = current + segments + 1;
+				indices.insert(indices.end(), { current, below, current + 1, current + 1, below, below + 1 });
+			}
+		}
+
+		VertexContainer sphere(GeometryType::TRIANGLES);
+		sphere.Bind();
+		sphere.UploadData(static_cast<DWORD>(vertices.size() * sizeof(float)), vertices.data());
+		sphere.UploadIndices(static_cast<DWORD>(indices.size()), indices.data());
+		sphere.SetLayout({ { GL_FLOAT, 3, 0 }, { GL_FLOAT, 3, 3 * sizeof(float) } });
+		return sphere;
 	}
 }

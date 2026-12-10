@@ -2,10 +2,8 @@
 
 namespace Gyros {
 
-	// Handlers run front to back; the first one that returns true consumes the event.
 	bool EventDispatcher::HandleEvent(Event& event) {
-		for (EventHandler handler : m_handlers)
-		{
+		for (EventHandler handler : m_handlers) {
 			if (handler(event))
 				return true;
 		}
