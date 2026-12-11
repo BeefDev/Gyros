@@ -2,7 +2,6 @@
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
-#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -124,136 +123,16 @@ namespace Gyros {
 		glfwTerminate();
 	}
 
-	static FreeCamera s_camera;
-
-	constexpr float CAMERA_MOVE_SPEED = 5.0f;
-	constexpr float CAMERA_LOOK_SENSITIVITY = 0.002f;
-	constexpr float CAMERA_MAX_PITCH = glm::radians(89.0f);
-
-	static float s_cameraYaw = 0.0f;
-	static float s_cameraPitch = 0.0f;
-	static bool s_lookButtons[2] = {};
-	static bool s_cameraFirstMouseMove = true;
-	static glm::vec2 s_lastCursor(0.0f);
-
-	enum MoveKey { MOVE_FORWARD, MOVE_LEFT, MOVE_BACK, MOVE_RIGHT, MOVE_UP, MOVE_DOWN, MOVE_KEY_COUNT };
-	static bool s_moveKeys[MOVE_KEY_COUNT] = {};
-
-	static bool IsCameraLooking() {
-		return s_lookButtons[0] || s_lookButtons[1];
-	}
 	static double s_lastFrameTime = 0.0;
+	static float s_frameTime = 0.0f;
 	constexpr double MAX_FRAME_TIME = 0.1;
-
-	template <typename Payload>
-	static Payload ReadPayload(const Event& event) {
-		Payload payload;
-		std::memcpy(&payload, event.payload, sizeof(Payload));
-		return payload;
-	}
-
-	static void UpdateCameraOrientation() {
-		glm::mat4 rotation = glm::rotate(glm::mat4(1.0f), s_cameraYaw, glm::vec3(0.0f, 1.0f, 0.0f));
-		rotation = glm::rotate(rotation, s_cameraPitch, glm::vec3(1.0f, 0.0f, 0.0f));
-		s_camera.orientation = glm::mat3(rotation);
-	}
-
-	static void ResetCameraControls() {
-		s_cameraYaw = 0.0f;
-		s_cameraPitch = 0.0f;
-		s_lookButtons[0] = s_lookButtons[1] = false;
-		s_cameraFirstMouseMove = true;
-		s_lastCursor = glm::vec2(0.0f);
-		for (bool& key : s_moveKeys)
-			key = false;
-	}
-
-	static bool CameraEventHandler(Event& event) {
-		switch (event.type) {
-		case WINDOW_RESIZE_EVENT: {
-			auto resize = ReadPayload<WindowResizePayload>(event);
-			if (resize.height > 0)
-				s_camera.aspectRatio = static_cast<float>(resize.width) / static_cast<float>(resize.height);
-			return false;
-		}
-		case MOUSE_BUTTON_USE_EVENT: {
-			auto button = ReadPayload<MouseButtonUsePayload>(event);
-			int index;
-			switch (button.button) {
-			case GLFW_MOUSE_BUTTON_LEFT:  index = 0; break;
-			case GLFW_MOUSE_BUTTON_RIGHT: index = 1; break;
-			default: return false;
-			}
-
-			bool wasLooking = IsCameraLooking();
-			s_lookButtons[index] = button.action == GLFW_PRESS;
-			bool looking = IsCameraLooking();
-
-			if (looking != wasLooking) {
-				s_cameraFirstMouseMove = true;
-				glfwSetInputMode(s_handle, GLFW_CURSOR, looking ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-			}
-			return true;
-		}
-		case MOUSE_MOVE_EVENT: {
-			auto move = ReadPayload<MouseMovePayload>(event);
-			glm::vec2 cursor(move.x, move.y);
-			if (!IsCameraLooking())
-				return false;
-
-			if (!s_cameraFirstMouseMove) {
-				glm::vec2 delta = cursor - s_lastCursor;
-				s_cameraYaw -= delta.x * CAMERA_LOOK_SENSITIVITY;
-				s_cameraPitch = glm::clamp(s_cameraPitch - delta.y * CAMERA_LOOK_SENSITIVITY, -CAMERA_MAX_PITCH, CAMERA_MAX_PITCH);
-				UpdateCameraOrientation();
-			}
-			s_cameraFirstMouseMove = false;
-			s_lastCursor = cursor;
-			return true;
-		}
-		case KEY_USE_EVENT: {
-			auto key = ReadPayload<KeyUsePayload>(event);
-			int index;
-			switch (key.keyCode) {
-			case GLFW_KEY_W:          index = MOVE_FORWARD; break;
-			case GLFW_KEY_A:          index = MOVE_LEFT; break;
-			case GLFW_KEY_S:          index = MOVE_BACK; break;
-			case GLFW_KEY_D:          index = MOVE_RIGHT; break;
-			case GLFW_KEY_SPACE:      index = MOVE_UP; break;
-			case GLFW_KEY_LEFT_SHIFT: index = MOVE_DOWN; break;
-			default: return false;
-			}
-			if (key.action != GLFW_REPEAT)
-				s_moveKeys[index] = key.action == GLFW_PRESS;
-			return true;
-		}
-		default:
-			return false;
-		}
-	}
-
-	static void MoveCamera(float deltaTime) {
-		glm::vec3 direction(0.0f);
-		if (s_moveKeys[MOVE_FORWARD]) direction -= s_camera.orientation[2];
-		if (s_moveKeys[MOVE_LEFT])    direction -= s_camera.orientation[0];
-		if (s_moveKeys[MOVE_BACK])    direction += s_camera.orientation[2];
-		if (s_moveKeys[MOVE_RIGHT])   direction += s_camera.orientation[0];
-		if (s_moveKeys[MOVE_UP])      direction += glm::vec3(0.0f, 1.0f, 0.0f);
-		if (s_moveKeys[MOVE_DOWN])    direction -= glm::vec3(0.0f, 1.0f, 0.0f);
-
-		if (glm::dot(direction, direction) > 0.0f)
-			s_camera.position += glm::normalize(direction) * CAMERA_MOVE_SPEED * deltaTime;
-	}
 
 	void Init(unsigned int width, unsigned int height, const std::string& title) {
 		CreateMainWindow(width, height, title);
 
 		try {
-			s_camera = FreeCamera();
-			s_camera.aspectRatio = static_cast<float>(width) / static_cast<float>(height);
-			ResetCameraControls();
-			s_dispatcher.PushHandlerBack(CameraEventHandler);
 			s_lastFrameTime = glfwGetTime();
+			s_frameTime = 0.0f;
 
 			BindScreen();
 
@@ -284,8 +163,13 @@ namespace Gyros {
 		return s_dispatcher;
 	}
 
-	FreeCamera& GetCamera() {
-		return s_camera;
+	void SetCursorCaptured(bool captured) {
+		if (s_handle)
+			glfwSetInputMode(s_handle, GLFW_CURSOR, captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+	}
+
+	float GetFrameTime() {
+		return s_frameTime;
 	}
 
 	bool ShouldClose() {
@@ -341,7 +225,7 @@ namespace Gyros {
 		Console::Poll();
 
 		double now = glfwGetTime();
-		MoveCamera(static_cast<float>(std::min(now - s_lastFrameTime, MAX_FRAME_TIME)));
+		s_frameTime = static_cast<float>(std::min(now - s_lastFrameTime, MAX_FRAME_TIME));
 		s_lastFrameTime = now;
 
 		BindScreen();

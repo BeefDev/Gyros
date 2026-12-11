@@ -9,6 +9,8 @@
 
 namespace Gyros {
 
+	Texture LoadTextureFile(const std::filesystem::path& path, bool srgb, bool generateMipmaps);
+
 	const char* const CUBEMAP_FACE_VERTEX_SOURCE = R"(#version 430 core
 layout(location = 0) in vec2 aPosition;
 
@@ -88,7 +90,7 @@ void main() {
 	}
 
 	Texture LoadEquirectangularCubemap(const std::filesystem::path& path, DWORD faceSize, bool generateMipmaps) {
-		Texture panorama = Texture::Load(path, false, false);
+		Texture panorama = LoadTextureFile(path, false, false);
 		if (!IsFloatFormat(panorama.GetFormat())) {
 			throw std::runtime_error(path.string() + " is not an HDR panorama");
 		}

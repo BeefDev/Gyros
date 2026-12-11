@@ -3,7 +3,6 @@
 #include "common.h"
 
 #include <vector>
-#include <filesystem>
 
 namespace Gyros {
 
@@ -43,7 +42,6 @@ namespace Gyros {
 
 		void Draw();
 
-		static VertexContainer LoadMesh(const std::filesystem::path& filePath);
 		static VertexContainer CreateFullscreenTriangle();
 		static VertexContainer CreateSphere(DWORD segments = 64, DWORD rings = 32);
 	};

@@ -7,7 +7,10 @@ out vec4 FragmentColor;
 layout(binding = 0) uniform sampler2D hdrImage;
 layout(binding = 1) uniform sampler2D bloomImage;
 uniform float bloomStrength = 0.04;
-uniform float exposure = 1.0;
+uniform float exposure = 0.5;
+uniform float gamma = 2.2;
+
+const float AGX_DISPLAY_GAMMA = 2.2;
 
 const mat3 AGX_INSET = mat3(
 	0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -47,5 +50,5 @@ void main() {
 	vec3 scene = texture(hdrImage, textureCoordinates).rgb;
 	vec3 bloom = textureLod(bloomImage, textureCoordinates, 0.0).rgb;
 	vec3 hdr = mix(scene, bloom, bloomStrength) * exposure;
-	FragmentColor = vec4(AgX(hdr), 1.0);
+	FragmentColor = vec4(pow(AgX(hdr), vec3(AGX_DISPLAY_GAMMA / gamma)), 1.0);
 }

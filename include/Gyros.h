@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Camera.h"
+#include "common.h"
 #include "Event.h"
 #include "RenderState.h"
 
@@ -16,7 +16,8 @@ namespace Gyros {
 	glm::ivec2 GetFramebufferSize();
 
 	EventDispatcher& GetEventDispatcher();
-	FreeCamera& GetCamera();
+	void SetCursorCaptured(bool captured);
+	float GetFrameTime();
 
 	bool ShouldClose();
 	void StartFrame();

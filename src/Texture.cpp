@@ -2,11 +2,8 @@
 #include "Gyros.h"
 
 #include <glad/glad.h>
-#include <stb_image.h>
 #include <algorithm>
 #include <cstddef>
-#include <filesystem>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -352,6 +349,40 @@ namespace Gyros {
 		Upload(*this, format, GL_FLOAT, data, byteCount, mip, layer);
 	}
 
+	void Texture::DownloadDataFloat(ImageFormat format, float* data, std::size_t byteCount, DWORD mip, DWORD layer) const {
+		RequireUsable(*this);
+		if (data == nullptr) {
+			throw std::invalid_argument("Texture download buffer is null");
+		}
+		if (mip >= m_mipLevels) {
+			throw std::out_of_range("Texture mip level " + std::to_string(mip) + " does not exist (texture has " + std::to_string(m_mipLevels) + ")");
+		}
+		if (m_type == TextureType::TEXTURE_2D_ARRAY) {
+			throw std::invalid_argument("DownloadDataFloat does not support 2D array textures");
+		}
+		if (layer >= m_depth) {
+			throw std::out_of_range("Texture layer " + std::to_string(layer) + " does not exist (texture has " + std::to_string(m_depth) + ")");
+		}
+		if (KindOf(format) != FormatKind::Color || ToGL(m_format).kind != FormatKind::Color) {
+			throw std::invalid_argument("DownloadDataFloat requires a color texture and a color ImageFormat");
+		}
+
+		std::size_t expected = static_cast<std::size_t>(GetWidth(mip)) * static_cast<std::size_t>(GetHeight(mip)) * ComponentCount(format) * sizeof(float);
+		if (byteCount < expected) {
+			throw std::invalid_argument("Texture download buffer is " + std::to_string(byteCount) + " bytes but mip " + std::to_string(mip) + " needs " + std::to_string(expected));
+		}
+
+		GLenum target = TargetOf(m_type);
+		GLenum imageTarget = m_type == TextureType::TEXTURE_CUBEMAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : target;
+		GLint previousAlignment = 4;
+		glGetIntegerv(GL_PACK_ALIGNMENT, &previousAlignment);
+		GLenum previous = BindForEdit(target, m_id);
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		glGetTexImage(imageTarget, static_cast<GLint>(mip), ToGL(format), GL_FLOAT, data);
+		glPixelStorei(GL_PACK_ALIGNMENT, previousAlignment);
+		glActiveTexture(previous);
+	}
+
 	void Texture::GenerateMipmaps() {
 		RequireUsable(*this);
 		if (ToGL(m_format).kind != FormatKind::Color) {
@@ -408,51 +439,5 @@ namespace Gyros {
 		}
 		glActiveTexture(GL_TEXTURE0 + slot);
 		glBindTexture(TargetOf(m_type), m_id);
-	}
-
-	Texture Texture::Load(const std::filesystem::path& path, bool srgb, bool generateMipmaps) {
-		std::string file = path.string();
-		stbi_set_flip_vertically_on_load(true);
-
-		int width = 0;
-		int height = 0;
-		int channels = 0;
-		bool hdr = stbi_is_hdr(file.c_str()) != 0;
-
-		std::unique_ptr<void, decltype(&stbi_image_free)> pixels(
-			hdr ? static_cast<void*>(stbi_loadf(file.c_str(), &width, &height, &channels, 0))
-				: static_cast<void*>(stbi_load(file.c_str(), &width, &height, &channels, 0)),
-			&stbi_image_free);
-
-		if (!pixels) {
-			const char* reason = stbi_failure_reason();
-			throw std::runtime_error("Failed to load texture " + file + ": " + (reason ? reason : "unknown error"));
-		}
-
-		static const RenderTargetFormat hdrFormats[] = { RenderTargetFormat::R_16F, RenderTargetFormat::RG_16F, RenderTargetFormat::RGB_16F, RenderTargetFormat::RGBA_16F };
-		static const RenderTargetFormat ldrFormats[] = { RenderTargetFormat::R_8, RenderTargetFormat::RG_8, RenderTargetFormat::RGB_8, RenderTargetFormat::RGBA_8 };
-		static const RenderTargetFormat srgbFormats[] = { RenderTargetFormat::R_8, RenderTargetFormat::RG_8, RenderTargetFormat::SRGB_8, RenderTargetFormat::SRGBA_8 };
-		static const ImageFormat imageFormats[] = { ImageFormat::R, ImageFormat::RG, ImageFormat::RGB, ImageFormat::RGBA };
-
-		if (channels < 1 || channels > 4) {
-			throw std::runtime_error("Texture " + file + " has an unsupported channel count: " + std::to_string(channels));
-		}
-
-		std::size_t index = static_cast<std::size_t>(channels - 1);
-		RenderTargetFormat format = hdr ? hdrFormats[index] : (srgb ? srgbFormats[index] : ldrFormats[index]);
-
-		Texture texture(TextureType::TEXTURE_2D, format, static_cast<DWORD>(width), static_cast<DWORD>(height));
-		std::size_t byteCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * static_cast<std::size_t>(channels) * (hdr ? sizeof(float) : 1);
-		if (hdr) {
-			texture.UploadDataFloat(imageFormats[index], static_cast<const float*>(pixels.get()), byteCount);
-		} else {
-			texture.UploadData(imageFormats[index], static_cast<const BYTE*>(pixels.get()), byteCount);
-		}
-
-		if (generateMipmaps) {
-			texture.GenerateMipmaps();
-		}
-
-		return texture;
 	}
 }

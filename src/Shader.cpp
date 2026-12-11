@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Gyros {
 
@@ -66,32 +67,48 @@ namespace Gyros {
 		return shader;
 	}
 
-	Shader::Shader(const std::string& vertexSrc, const std::string& fragmentSrc) : m_id(0) {
-		GLuint vertex = CompileShader(GL_VERTEX_SHADER, vertexSrc, "Vertex");
+	Shader::Shader(const std::string& vertexSrc, const std::string& fragmentSrc, const std::string& geometrySrc) : m_id(0) {
+		struct Stage {
+			GLenum type;
+			const std::string* source;
+			const char* name;
+		};
+		std::vector<Stage> stages = { { GL_VERTEX_SHADER, &vertexSrc, "Vertex" } };
+		if (!geometrySrc.empty()) {
+			stages.push_back({ GL_GEOMETRY_SHADER, &geometrySrc, "Geometry" });
+		}
+		stages.push_back({ GL_FRAGMENT_SHADER, &fragmentSrc, "Fragment" });
 
-		GLuint fragment = 0;
+		std::vector<GLuint> shaders;
+		auto deleteShaders = [&]() {
+			for (GLuint shader : shaders) {
+				glDeleteShader(shader);
+			}
+		};
+
 		try {
-			fragment = CompileShader(GL_FRAGMENT_SHADER, fragmentSrc, "Fragment");
+			for (const Stage& stage : stages) {
+				shaders.push_back(CompileShader(stage.type, *stage.source, stage.name));
+			}
 		} catch (...) {
-			glDeleteShader(vertex);
+			deleteShaders();
 			throw;
 		}
 
 		GLuint program = glCreateProgram();
 		if (program == 0) {
-			glDeleteShader(vertex);
-			glDeleteShader(fragment);
+			deleteShaders();
 			throw std::runtime_error("glCreateProgram failed (no OpenGL context?)");
 		}
 
-		glAttachShader(program, vertex);
-		glAttachShader(program, fragment);
+		for (GLuint shader : shaders) {
+			glAttachShader(program, shader);
+		}
 		glLinkProgram(program);
-
-		glDetachShader(program, vertex);
-		glDetachShader(program, fragment);
-		glDeleteShader(vertex);
-		glDeleteShader(fragment);
+		for (GLuint shader : shaders) {
+			glDetachShader(program, shader);
+		}
+		deleteShaders();
 
 		GLint success = GL_FALSE;
 		glGetProgramiv(program, GL_LINK_STATUS, &success);
@@ -124,9 +141,13 @@ namespace Gyros {
 		vertexPath += ".vert";
 		std::filesystem::path fragmentPath = sourcePath;
 		fragmentPath += ".frag";
+		std::filesystem::path geometryPath = sourcePath;
+		geometryPath += ".geom";
 
 		try {
-			return Shader(ReadFile(vertexPath), ReadFile(fragmentPath));
+			std::error_code error;
+			std::string geometry = std::filesystem::exists(geometryPath, error) ? ReadFile(geometryPath) : std::string();
+			return Shader(ReadFile(vertexPath), ReadFile(fragmentPath), geometry);
 		} catch (const std::exception& e) {
 			throw std::runtime_error(sourcePath.string() + ": " + e.what());
 		}
@@ -184,5 +205,16 @@ namespace Gyros {
 
 	void Shader::SetUniform(const std::string& uniformID, const glm::mat4& value) {
 		glUniformMatrix4fv(Locate(m_id, uniformID), 1, GL_FALSE, glm::value_ptr(value));
+	}
+
+	void Shader::SetUniform(const std::string& uniformID, std::span<const float> values) {
+		glUniform1fv(Locate(m_id, uniformID), static_cast<GLsizei>(values.size()), values.data());
+	}
+
+	void Shader::SetUniform(const std::string& uniformID, std::span<const glm::mat4> values) {
+		if (values.empty()) {
+			throw std::invalid_argument("SetUniform(\"" + uniformID + "\") called with an empty matrix array");
+		}
+		glUniformMatrix4fv(Locate(m_id, uniformID), static_cast<GLsizei>(values.size()), GL_FALSE, glm::value_ptr(values.front()));
 	}
 }

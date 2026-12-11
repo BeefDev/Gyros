@@ -2,9 +2,6 @@
 #include "Gyros.h"
 
 #include <glad/glad.h>
-#include <assimp/Importer.hpp>
-#include <assimp/postprocess.h>
-#include <assimp/scene.h>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -173,51 +170,6 @@ namespace Gyros {
 		glDrawElements(ToGLMode(m_geometryType), static_cast<GLsizei>(m_indicesAmount), GL_UNSIGNED_INT, nullptr);
 	}
 
-	VertexContainer VertexContainer::LoadMesh(const std::filesystem::path& filePath) {
-		Assimp::Importer importer;
-		const aiScene* scene = importer.ReadFile(filePath.string(),
-			aiProcess_Triangulate | aiProcess_JoinIdenticalVertices | aiProcess_PreTransformVertices | aiProcess_SortByPType | aiProcess_GenNormals);
-
-		if (!scene || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) || !scene->mRootNode) {
-			throw std::runtime_error("Failed to load mesh " + filePath.string() + ": " + importer.GetErrorString());
-		}
-
-		std::vector<float> vertices;
-		std::vector<DWORD> indices;
-
-		for (unsigned int m = 0; m < scene->mNumMeshes; m++) {
-			const aiMesh* mesh = scene->mMeshes[m];
-			DWORD baseVertex = static_cast<DWORD>(vertices.size() / 6);
-
-			for (unsigned int v = 0; v < mesh->mNumVertices; v++) {
-				const aiVector3D& position = mesh->mVertices[v];
-				aiVector3D normal = mesh->mNormals ? mesh->mNormals[v] : aiVector3D(0.0f, 0.0f, 0.0f);
-				vertices.insert(vertices.end(), { position.x, position.y, position.z, normal.x, normal.y, normal.z });
-			}
-
-			for (unsigned int f = 0; f < mesh->mNumFaces; f++) {
-				const aiFace& face = mesh->mFaces[f];
-				if (face.mNumIndices != 3) {
-					continue;
-				}
-				for (unsigned int i = 0; i < 3; i++) {
-					indices.push_back(baseVertex + face.mIndices[i]);
-				}
-			}
-		}
-
-		if (vertices.empty() || indices.empty()) {
-			throw std::runtime_error("Mesh " + filePath.string() + " contains no triangles");
-		}
-
-		VertexContainer container(GeometryType::TRIANGLES);
-		container.Bind();
-		container.UploadData(static_cast<DWORD>(vertices.size() * sizeof(float)), vertices.data());
-		container.UploadIndices(static_cast<DWORD>(indices.size()), indices.data());
-		container.SetLayout({ { GL_FLOAT, 3, 0 }, { GL_FLOAT, 3, 3 * sizeof(float) } });
-		return container;
-	}
-
 	VertexContainer VertexContainer::CreateFullscreenTriangle() {
 		std::vector<float> positions = { -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f };
 		std::vector<DWORD> indices = { 0, 1, 2 };
@@ -238,7 +190,7 @@ namespace Gyros {
 		const float pi = 3.14159265358979f;
 		std::vector<float> vertices;
 		std::vector<DWORD> indices;
-		vertices.reserve(static_cast<size_t>(rings + 1) * (segments + 1) * 6);
+		vertices.reserve(static_cast<size_t>(rings + 1) * (segments + 1) * 8);
 		indices.reserve(static_cast<size_t>(rings) * segments * 6);
 
 		for (DWORD ring = 0; ring <= rings; ring++) {
@@ -248,7 +200,9 @@ namespace Gyros {
 				float x = std::sin(theta) * std::cos(phi);
 				float y = std::cos(theta);
 				float z = std::sin(theta) * std::sin(phi);
-				vertices.insert(vertices.end(), { x, y, z, x, y, z });
+				float u = 1.0f - static_cast<float>(segment) / static_cast<float>(segments);
+				float v = 1.0f - static_cast<float>(ring) / static_cast<float>(rings);
+				vertices.insert(vertices.end(), { x, y, z, x, y, z, u, v });
 			}
 		}
 
@@ -264,7 +218,7 @@ namespace Gyros {
 		sphere.Bind();
 		sphere.UploadData(static_cast<DWORD>(vertices.size() * sizeof(float)), vertices.data());
 		sphere.UploadIndices(static_cast<DWORD>(indices.size()), indices.data());
-		sphere.SetLayout({ { GL_FLOAT, 3, 0 }, { GL_FLOAT, 3, 3 * sizeof(float) } });
+		sphere.SetLayout({ { GL_FLOAT, 3, 0 }, { GL_FLOAT, 3, 3 * sizeof(float) }, { GL_FLOAT, 2, 6 * sizeof(float) } });
 		return sphere;
 	}
 }

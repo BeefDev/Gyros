@@ -3,7 +3,6 @@
 #include "common.h"
 
 #include <cstddef>
-#include <filesystem>
 
 namespace Gyros {
 
@@ -73,6 +72,7 @@ namespace Gyros {
 		void UploadData(ImageFormat format, const BYTE* data, std::size_t byteCount, DWORD mip = 0, DWORD layer = 0);
 		void UploadDataUInt(ImageFormat format, const DWORD* data, std::size_t byteCount, DWORD mip = 0, DWORD layer = 0);
 		void UploadDataFloat(ImageFormat format, const float* data, std::size_t byteCount, DWORD mip = 0, DWORD layer = 0);
+		void DownloadDataFloat(ImageFormat format, float* data, std::size_t byteCount, DWORD mip = 0, DWORD layer = 0) const;
 
 		void GenerateMipmaps();
 
@@ -86,6 +86,5 @@ namespace Gyros {
 		static DWORD GetParameterSlot();
 		static DWORD MaxMipLevels(DWORD width, DWORD height);
 
-		static Texture Load(const std::filesystem::path& path, bool srgb = true, bool generateMipmaps = true);
 	};
 }
