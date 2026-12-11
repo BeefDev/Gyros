@@ -82,8 +82,9 @@ endforeach()
 # ---------------------------------------------------------------------------
 file(GLOB_RECURSE GYROS_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
 file(GLOB_RECURSE GYROS_HEADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/include/*.h ${CMAKE_SOURCE_DIR}/include/*.hpp)
+file(GLOB_RECURSE GYROS_PRIVATE_HEADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.h)
 
-add_executable(Gyros ${GYROS_SOURCES} ${GYROS_HEADERS})
+add_executable(Gyros ${GYROS_SOURCES} ${GYROS_HEADERS} ${GYROS_PRIVATE_HEADERS})
 
 target_include_directories(Gyros PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(Gyros PRIVATE glfw glad glm::glm stb_image assimp::assimp opengl32)
@@ -93,7 +94,7 @@ if(MSVC)
     target_compile_options(Gyros PRIVATE /W4 /permissive- /utf-8 /MP)
 endif()
 
-source_group(TREE ${CMAKE_SOURCE_DIR}/src     PREFIX "src"     FILES ${GYROS_SOURCES})
+source_group(TREE ${CMAKE_SOURCE_DIR}/src     PREFIX "src"     FILES ${GYROS_SOURCES} ${GYROS_PRIVATE_HEADERS})
 source_group(TREE ${CMAKE_SOURCE_DIR}/include PREFIX "include" FILES ${GYROS_HEADERS})
 
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Gyros)

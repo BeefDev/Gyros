@@ -12,7 +12,6 @@ namespace Gyros {
 	void Init(unsigned int width, unsigned int height, const std::string& title);
 	void Exit();
 
-	bool HasContext();
 	glm::ivec2 GetFramebufferSize();
 
 	EventDispatcher& GetEventDispatcher();
@@ -31,6 +30,7 @@ namespace Gyros {
 		MOUSE_BUTTON_USE_EVENT,
 		MOUSE_MOVE_EVENT,
 		MOUSE_SCROLL_EVENT,
+		CHAR_EVENT,
 	};
 
 	struct WindowResizePayload {
@@ -38,7 +38,11 @@ namespace Gyros {
 	};
 
 	struct KeyUsePayload {
-		int keyCode, action;
+		int keyCode, action, mods;
+	};
+
+	struct CharPayload {
+		unsigned int codepoint;
 	};
 
 	struct MouseButtonUsePayload {

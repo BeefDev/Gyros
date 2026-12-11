@@ -22,6 +22,8 @@ namespace Gyros {
 		std::array<DWORD, SLOT_COUNT> m_mips;
 		std::array<DWORD, SLOT_COUNT> m_layers;
 
+		void UpdateState(BlendMode blend) const;
+
 	public:
 		FrameBuffer();
 		~FrameBuffer();
@@ -32,10 +34,6 @@ namespace Gyros {
 		void SetAttachment(FBAttachment attachment, shared_ptr<Texture> texture, DWORD mip = 0, DWORD layer = 0);
 		void ClearAttachment(FBAttachment attachment);
 		shared_ptr<Texture> GetAttachment(FBAttachment attachment) const;
-		DWORD GetAttachmentMip(FBAttachment attachment) const;
-		DWORD GetAttachmentLayer(FBAttachment attachment) const;
-
-		void UpdateState(BlendMode blend = BlendMode::NONE) const;
 		void Bind(bool updateState = false, BlendMode blend = BlendMode::NONE) const;
 
 		bool IsComplete() const;

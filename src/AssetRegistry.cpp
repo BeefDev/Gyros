@@ -29,6 +29,14 @@ namespace Gyros {
 		return id;
 	}
 
+	bool AssetRegistry::HasModel(UUID id) const {
+		return m_models.contains(id);
+	}
+
+	bool AssetRegistry::HasTexture(UUID id) const {
+		return m_textures.contains(id);
+	}
+
 	VertexContainer& AssetRegistry::GetModel(UUID id) {
 		auto model = m_models.find(id);
 		if (model == m_models.end()) {

@@ -9,6 +9,8 @@
 
 namespace Gyros {
 
+	static constexpr float CASCADE_BLEND = 0.1f;
+
 	CascadedShadowMap::CascadedShadowMap(const std::filesystem::path& shaderPath, DWORD resolution, float shadowDistance, float splitLambda)
 		: m_depth(make_shared<Texture>(TextureType::TEXTURE_2D_ARRAY, RenderTargetFormat::DEPTH_32F, resolution, resolution, CASCADE_COUNT)),
 		m_shader(Shader::LoadShader(shaderPath)),

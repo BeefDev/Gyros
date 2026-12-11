@@ -1,5 +1,6 @@
 #include "Texture.h"
 #include "Gyros.h"
+#include "Internal.h"
 
 #include <glad/glad.h>
 #include <algorithm>
@@ -155,15 +156,17 @@ namespace Gyros {
 		}
 	}
 
+	static DWORD ParameterSlot();
+
 	static GLenum BindForEdit(GLenum target, GLuint id) {
 		GLint previous = GL_TEXTURE0;
 		glGetIntegerv(GL_ACTIVE_TEXTURE, &previous);
-		glActiveTexture(GL_TEXTURE0 + Texture::GetParameterSlot());
+		glActiveTexture(GL_TEXTURE0 + ParameterSlot());
 		glBindTexture(target, id);
 		return static_cast<GLenum>(previous);
 	}
 
-	DWORD Texture::GetParameterSlot() {
+	static DWORD ParameterSlot() {
 		static const DWORD slot = [] {
 			GLint units = 0;
 			glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &units);
@@ -433,7 +436,7 @@ namespace Gyros {
 
 	void Texture::Bind(DWORD slot) {
 		RequireUsable(*this);
-		DWORD reserved = GetParameterSlot();
+		DWORD reserved = ParameterSlot();
 		if (slot >= reserved) {
 			throw std::out_of_range("Texture slot " + std::to_string(slot) + " is out of range; slots 0-" + std::to_string(reserved - 1) + " are available (slot " + std::to_string(reserved) + " is reserved)");
 		}

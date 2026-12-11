@@ -12,11 +12,9 @@
 namespace Gyros {
 
 	class CascadedShadowMap {
-	public:
-		static constexpr DWORD CASCADE_COUNT = 4;
-		static constexpr float CASCADE_BLEND = 0.1f;
-
 	private:
+		static constexpr DWORD CASCADE_COUNT = 4;
+
 		shared_ptr<Texture> m_depth;
 		FrameBuffer m_frameBuffer;
 		Shader m_shader;
@@ -39,13 +37,5 @@ namespace Gyros {
 		void End();
 
 		void Bind(Shader& receiver, DWORD slot);
-
-		Texture& GetTexture() {
-			return *m_depth;
-		}
-
-		DWORD GetResolution() const {
-			return m_depth->GetWidth();
-		}
 	};
 }

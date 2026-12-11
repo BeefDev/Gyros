@@ -2,6 +2,7 @@
 #include "Bloom.h"
 #include "CascadedShadowMap.h"
 #include "Console.h"
+#include "DebugCommands.h"
 #include "ECS.h"
 #include "FrameBuffer.h"
 #include "Gyros.h"
@@ -21,36 +22,26 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 static const std::filesystem::path RESOURCES = std::filesystem::path(GYROS_RESOURCE_ROOT) / "resources";
 static const std::filesystem::path DEMO_SCENE = RESOURCES / "scenes/demo.gysc";
 
-static constexpr int GRID_SIZE = 7;
-static constexpr float GRID_SPACING = 2.5f;
 static constexpr float BLOOM_STRENGTH = 0.04f;
 static constexpr Gyros::DWORD SHADOW_MAP_SLOT = 3;
 static constexpr Gyros::DWORD POINT_SHADOW_MAP_SLOT = 4;
-static const glm::vec3 POINT_LIGHT_POSITION = glm::vec3(0.0f, -3.0f, 3.5f);
-static const glm::vec3 POINT_LIGHT_COLOR = glm::vec3(60.0f, 30.0f, 12.0f);
-static constexpr float POINT_LIGHT_RANGE = 30.0f;
 static constexpr Gyros::DWORD SPOT_SHADOW_MAP_SLOT = 5;
-static const glm::vec3 SPOT_LENS_POSITION = glm::vec3(-12.0f, 6.0f, 8.0f);
-static const glm::vec3 SPOT_LIGHT_DIRECTION = glm::normalize(glm::vec3(2.0f, -9.75f, 0.0f) - SPOT_LENS_POSITION);
-static const glm::vec3 SPOT_LIGHT_COLOR = glm::vec3(700.0f, 720.0f, 800.0f);
-static const float SPOT_INNER_ANGLE = glm::radians(20.0f);
-static const float SPOT_OUTER_ANGLE = glm::radians(25.0f);
-static constexpr float SPOT_LIGHT_RANGE = 50.0f;
 
-static const glm::vec3 CAMERA_START_POSITION = glm::vec3(0.0f, 0.0f, 21.0f);
 static const float CAMERA_FOV = glm::radians(60.0f);
 static constexpr float CAMERA_NEAR = 0.1f;
 static constexpr float CAMERA_FAR = 100.0f;
 static constexpr float CAMERA_MOVE_SPEED = 5.0f;
 static constexpr float CAMERA_LOOK_SENSITIVITY = 0.002f;
 static const float CAMERA_MAX_PITCH = glm::radians(89.0f);
-static const glm::vec3 CAMERA_MARKER_COLOR = glm::vec3(1.0f, 0.45f, 0.05f);
 
 static bool s_debugCascades = false;
 static Gyros::ECS* s_ecs = nullptr;
@@ -184,45 +175,33 @@ static glm::mat4 ModelMatrix(const Gyros::TransformComponent& transform) {
 	return model;
 }
 
-static glm::vec3 Hue(float hue) {
-	float r = std::abs(hue * 6.0f - 3.0f) - 1.0f;
-	float g = 2.0f - std::abs(hue * 6.0f - 2.0f);
-	float b = 2.0f - std::abs(hue * 6.0f - 4.0f);
-	return glm::clamp(glm::vec3(r, g, b), 0.0f, 1.0f);
+static std::string FormatFloat(float value) {
+	std::ostringstream stream;
+	stream << value;
+	return stream.str();
 }
 
 static void Run() {
+	Gyros::Console::Load(RESOURCES / "fonts/JetBrainsMono-Regular.ttf", RESOURCES / "shaders/console");
 	Gyros::Shader skyShader = Gyros::Shader::LoadShader(RESOURCES / "shaders/skybox");
 	Gyros::Shader pbrShader = Gyros::Shader::LoadShader(RESOURCES / "shaders/pbr");
 	Gyros::Shader tonemapShader = Gyros::Shader::LoadShader(RESOURCES / "shaders/tonemap");
 
 
 	Gyros::AssetRegistry assets;
-	Gyros::UUID cubeModel = Gyros::LoadMesh(assets, RESOURCES / "models/cube.obj");
-	Gyros::UUID pyramidModel = Gyros::LoadMesh(assets, RESOURCES / "models/pyramid.obj");
-	Gyros::UUID sphereModel = Gyros::CreateSphere(assets);
 
 	Gyros::Texture whiteTexture(Gyros::TextureType::TEXTURE_2D, Gyros::RenderTargetFormat::RGBA_8, 1, 1);
 	const Gyros::BYTE whitePixel[4] = { 255, 255, 255, 255 };
 	whiteTexture.UploadData(Gyros::ImageFormat::RGBA, whitePixel, sizeof(whitePixel));
 	auto materialTexture = [&](Gyros::UUID id) -> Gyros::Texture& {
-		return id == Gyros::UUID(0) ? whiteTexture : assets.GetTexture(id);
+		return assets.HasTexture(id) ? assets.GetTexture(id) : whiteTexture;
 	};
+	Gyros::Texture blackCubemap(Gyros::TextureType::TEXTURE_CUBEMAP, Gyros::RenderTargetFormat::RGBA_16F, 1, 1, 6);
+	const float blackFaces[6 * 4] = {};
+	blackCubemap.UploadDataFloat(Gyros::ImageFormat::RGBA, blackFaces, sizeof(blackFaces), 0, Gyros::Texture::ALL_LAYERS);
 	Gyros::VertexContainer screenTriangle = Gyros::VertexContainer::CreateFullscreenTriangle();
 
 	Gyros::ECS ecs;
-	Gyros::UUID world;
-	Gyros::EnvironmentTextures environmentTextures = Gyros::LoadEnvironment(assets, RESOURCES / "environments/env.hdr");
-	Gyros::UUID brdfLUT = Gyros::LoadTexture(assets, RESOURCES / "environments/BRDF.png", false, false);
-	Gyros::EnvironmentComponent environment{ environmentTextures.skybox, environmentTextures.irradiance, environmentTextures.prefiltered };
-	ecs.AddComponent(world, Gyros::ENVIRONMENT_COMPONENT, &environment, sizeof(environment));
-	auto worldEnvironment = [&]() {
-		auto* component = reinterpret_cast<Gyros::EnvironmentComponent*>(ecs.GetComponent(world, Gyros::ENVIRONMENT_COMPONENT));
-		if (!component) {
-			throw std::runtime_error("The world entity has no environment component");
-		}
-		return component;
-	};
 
 	Gyros::CascadedShadowMap shadows(RESOURCES / "shaders/cascaded_sm");
 	Gyros::PointShadowMap pointShadows(RESOURCES / "shaders/point_sm");
@@ -236,7 +215,7 @@ static void Run() {
 			return false;
 		}
 		exposure = value;
-		std::cout << "exposure = " << exposure << '\n';
+		Gyros::Console::Print("exposure = " + FormatFloat(exposure));
 		return true;
 	});
 	Gyros::Console::RegisterCommand("gamma", "set display gamma (> 0, default 2.2)", [&](float value) {
@@ -244,25 +223,7 @@ static void Run() {
 			return false;
 		}
 		gamma = value;
-		std::cout << "gamma = " << gamma << '\n';
-		return true;
-	});
-	Gyros::Console::RegisterCommand("sundir", "set the direction the sun points (normalized)", [&](const glm::vec3& value) {
-		if (glm::dot(value, value) <= 0.0f) {
-			return false;
-		}
-		glm::vec3& sunDirection = worldEnvironment()->sunDirection;
-		sunDirection = glm::normalize(value);
-		std::cout << "sun direction = {" << sunDirection.x << ", " << sunDirection.y << ", " << sunDirection.z << "}\n";
-		return true;
-	});
-	Gyros::Console::RegisterCommand("suncolor", "set the sun color (HDR, each >= 0)", [&](const glm::vec3& value) {
-		if (glm::any(glm::lessThan(value, glm::vec3(0.0f)))) {
-			return false;
-		}
-		glm::vec3& sunColor = worldEnvironment()->sunColor;
-		sunColor = value;
-		std::cout << "sun color = {" << sunColor.x << ", " << sunColor.y << ", " << sunColor.z << "}\n";
+		Gyros::Console::Print("gamma = " + FormatFloat(gamma));
 		return true;
 	});
 	Gyros::GetEventDispatcher().PushHandlerBack(CameraEventHandler);
@@ -286,85 +247,93 @@ static void Run() {
 
 	s_ecs = &ecs;
 	auto updateLenses = [&](float aspectRatio) {
-		for (auto& [entity, component] : ecs.GetComponents(Gyros::LENS_COMPONENT)) {
+		for (auto& [entity, component] : ecs.GetComponents(Gyros::LENS_COMPONENT).components) {
 			reinterpret_cast<Gyros::LensComponent*>(component.payload)->projection = glm::perspective(CAMERA_FOV, aspectRatio, CAMERA_NEAR, CAMERA_FAR);
 		}
 	};
 
-	float gridOffsetX = (GRID_SIZE - 1) * GRID_SPACING * 0.5f;
-	float gridOffsetY = GRID_SIZE * GRID_SPACING * 0.5f;
-	float floorHeight = gridOffsetY - GRID_SIZE * GRID_SPACING - 1.0f;
-
-	auto createEntity = [&](const glm::vec3& pos, const glm::mat3& orientation, const glm::vec3& scale, Gyros::UUID model, const Gyros::MaterialComponent& material, bool castsShadow = true) {
-		Gyros::UUID entity;
-		Gyros::TransformComponent transform{ pos, orientation, scale };
-		Gyros::ModelComponent modelComponent{ model, castsShadow };
-		ecs.AddComponent(entity, Gyros::TRANSFORM_COMPONENT, &transform, sizeof(transform));
-		ecs.AddComponent(entity, Gyros::MODEL_COMPONENT, &modelComponent, sizeof(modelComponent));
-		ecs.AddComponent(entity, Gyros::MATERIAL_COMPONENT, &material, sizeof(material));
-		return entity;
-	};
-
-	for (int row = 0; row < GRID_SIZE; ++row) {
-		float metallic = static_cast<float>(row) / static_cast<float>(GRID_SIZE - 1);
-		for (int column = 0; column < GRID_SIZE; ++column) {
-			float roughness = glm::mix(0.05f, 1.0f, static_cast<float>(column) / static_cast<float>(GRID_SIZE - 1));
-			glm::vec3 position(column * GRID_SPACING - gridOffsetX, gridOffsetY - row * GRID_SPACING, 0.0f);
-			createEntity(position, glm::mat3(1.0f), glm::vec3(1.0f), sphereModel, { .color = glm::vec3(0.9f, 0.6f, 0.3f), .metallic = metallic, .roughness = roughness });
+	auto findAsset = [&](const std::filesystem::path& path) -> std::optional<Gyros::UUID> {
+		for (const auto& [id, params] : assets.GetLoadParams()) {
+			if (params.path.lexically_normal() == path.lexically_normal()) {
+				return id;
+			}
 		}
-	}
-	for (int column = 0; column < GRID_SIZE; ++column) {
-		float intensity = 10 * static_cast<float>(1 << column);
-		glm::vec3 position(column * GRID_SPACING - gridOffsetX, gridOffsetY - GRID_SIZE * GRID_SPACING, 0.0f);
-		glm::vec3 emission = Hue(static_cast<float>(column) / static_cast<float>(GRID_SIZE)) * intensity;
-		createEntity(position, glm::mat3(1.0f), glm::vec3(1.0f), sphereModel, { .color = glm::vec3(0.05f), .emission = emission });
-	}
-
-	Gyros::MaterialComponent wallMaterial{ .color = glm::vec3(0.6f), .roughness = 0.8f };
-	createEntity(glm::vec3(0.0f, floorHeight - 0.5f, 0.0f), glm::mat3(1.0f), glm::vec3(80.0f, 1.0f, 80.0f), cubeModel, wallMaterial);
-	createEntity(glm::vec3(0.0f, floorHeight + 20.0f, -4.5f), glm::mat3(1.0f), glm::vec3(80.0f, 40.0f, 1.0f), cubeModel, wallMaterial);
-
-	Gyros::UUID pointLightEntity = createEntity(POINT_LIGHT_POSITION, glm::mat3(1.0f), glm::vec3(0.15f), sphereModel,
-		{ .color = glm::vec3(0.0f), .roughness = 1.0f, .emission = POINT_LIGHT_COLOR }, false);
-	Gyros::PointLightComponent pointLight{ POINT_LIGHT_COLOR, POINT_LIGHT_RANGE };
-	ecs.AddComponent(pointLightEntity, Gyros::POINT_LIGHT_COMPONENT, &pointLight, sizeof(pointLight));
-
-	glm::mat3 spotOrientation = glm::mat3(glm::inverse(glm::lookAt(SPOT_LENS_POSITION, SPOT_LENS_POSITION + SPOT_LIGHT_DIRECTION, glm::vec3(0.0f, 1.0f, 0.0f))));
-	Gyros::UUID spotLightEntity = createEntity(SPOT_LENS_POSITION, spotOrientation, glm::vec3(0.8f), pyramidModel,
-		{ .color = glm::vec3(0.2f), .metallic = 1.0f, .roughness = 0.4f });
-	Gyros::SpotLightComponent spotLight{ SPOT_LIGHT_COLOR, SPOT_INNER_ANGLE, SPOT_OUTER_ANGLE, SPOT_LIGHT_RANGE };
-	ecs.AddComponent(spotLightEntity, Gyros::SPOT_LIGHT_COMPONENT, &spotLight, sizeof(spotLight));
-
-	Gyros::MaterialComponent cameraMarkerMaterial{ .color = CAMERA_MARKER_COLOR, .roughness = 0.5f };
-	auto createCamera = [&]() {
-		Gyros::UUID camera = createEntity(CAMERA_START_POSITION, glm::mat3(1.0f), glm::vec3(0.5f), pyramidModel, cameraMarkerMaterial);
-		Gyros::LensComponent lens{ glm::mat4(1.0f) };
-		ecs.AddComponent(camera, Gyros::LENS_COMPONENT, &lens, sizeof(lens));
-		return camera;
+		return std::nullopt;
 	};
-	Gyros::UUID firstCamera = createCamera();
-	Gyros::UUID secondCamera = createCamera();
-	ACTIVE_CAMERA = firstCamera;
-	updateLenses(static_cast<float>(screenSize.x) / static_cast<float>(screenSize.y));
+	auto useCamera = [&](Gyros::UUID camera) {
+		if (!ecs.HasComponent(camera, Gyros::TRANSFORM_COMPONENT) || !ecs.HasComponent(camera, Gyros::LENS_COMPONENT)) {
+			camera = Gyros::UUID(0);
+			for (const auto& [entity, component] : ecs.GetComponents(Gyros::LENS_COMPONENT).components) {
+				if (ecs.HasComponent(entity, Gyros::TRANSFORM_COMPONENT)) {
+					camera = entity;
+					break;
+				}
+			}
+		}
+		if (camera == Gyros::UUID(0)) {
+			camera = Gyros::UUID();
+			Gyros::TransformComponent transform{ glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f) };
+			Gyros::LensComponent lens{ glm::mat4(1.0f) };
+			Gyros::NameComponent name = Gyros::MakeNameComponent("camera");
+			ecs.AddComponent(camera, Gyros::TRANSFORM_COMPONENT, &transform, sizeof(transform));
+			ecs.AddComponent(camera, Gyros::LENS_COMPONENT, &lens, sizeof(lens));
+			ecs.AddComponent(camera, Gyros::NAME_COMPONENT, &name, sizeof(name));
+			Gyros::Console::Print("The scene has no camera; spawned 'camera' at the origin");
+		}
+		ACTIVE_CAMERA = camera;
+		glm::ivec2 size = glm::max(Gyros::GetFramebufferSize(), glm::ivec2(1));
+		updateLenses(static_cast<float>(size.x) / static_cast<float>(size.y));
+	};
+	auto loadScene = [&]() {
+		useCamera(Gyros::LoadScene(DEMO_SCENE, ecs, assets, RESOURCES));
+	};
+	try {
+		loadScene();
+	} catch (const std::exception& e) {
+		Gyros::Console::Print(std::string("Could not load the demo scene: ") + e.what());
+		useCamera(Gyros::UUID(0));
+	}
 
-	Gyros::Console::RegisterCommand("othercam", "switch between the two cameras", [&]() {
-		ACTIVE_CAMERA = ACTIVE_CAMERA == firstCamera ? secondCamera : firstCamera;
-		std::cout << "active camera = " << (ACTIVE_CAMERA == firstCamera ? "first" : "second") << '\n';
+	const std::filesystem::path skyboxMeshPath = RESOURCES / "models/cube.obj";
+	const std::filesystem::path brdfPath = RESOURCES / "environments/BRDF.png";
+	std::optional<Gyros::UUID> skyboxMesh = findAsset(skyboxMeshPath);
+	Gyros::UUID cubeModel = skyboxMesh ? *skyboxMesh : Gyros::LoadMesh(assets, skyboxMeshPath);
+	std::optional<Gyros::UUID> brdfAsset = findAsset(brdfPath);
+	Gyros::UUID brdfLUT = brdfAsset ? *brdfAsset : Gyros::LoadTexture(assets, brdfPath, false, false);
+
+	Gyros::RegisterDebugCommands(ecs, assets, [&](Gyros::UUID entity) {
+		return ecs.HasComponent(entity, Gyros::ENVIRONMENT_COMPONENT) || ecs.HasComponent(entity, Gyros::LENS_COMPONENT);
+	});
+	Gyros::Console::RegisterCommand("othercam", "switch to the next camera (entity with a lens)", [&]() {
+		std::vector<Gyros::UUID> cameras;
+		for (const auto& [entity, component] : ecs.GetComponents(Gyros::LENS_COMPONENT).components) {
+			if (ecs.HasComponent(entity, Gyros::TRANSFORM_COMPONENT)) {
+				cameras.push_back(entity);
+			}
+		}
+		if (cameras.empty()) {
+			Gyros::Console::Print("There are no cameras");
+			return true;
+		}
+		std::sort(cameras.begin(), cameras.end(), [](Gyros::UUID a, Gyros::UUID b) { return a.GetValue() < b.GetValue(); });
+		auto current = std::find(cameras.begin(), cameras.end(), ACTIVE_CAMERA);
+		ACTIVE_CAMERA = current == cameras.end() || current + 1 == cameras.end() ? cameras.front() : *(current + 1);
+		Gyros::Console::Print("active camera = #" + std::to_string(std::distance(cameras.begin(), std::find(cameras.begin(), cameras.end(), ACTIVE_CAMERA)) + 1) + " of " + std::to_string(cameras.size()));
 		return true;
 	});
 	Gyros::Console::RegisterCommand("savescene", "save the scene to resources/scenes/demo.gysc", [&]() {
-		Gyros::SaveScene(DEMO_SCENE, ecs, assets, ACTIVE_CAMERA);
-		std::cout << "scene saved to " << DEMO_SCENE.string() << '\n';
+		Gyros::SaveScene(DEMO_SCENE, ecs, assets, ACTIVE_CAMERA, RESOURCES);
+		Gyros::Console::Print("scene saved to " + DEMO_SCENE.string());
 		return true;
 	});
 	Gyros::Console::RegisterCommand("loadscene", "load the scene from resources/scenes/demo.gysc", [&]() {
-		ACTIVE_CAMERA = Gyros::LoadScene(DEMO_SCENE, ecs, assets);
-		std::cout << "scene loaded from " << DEMO_SCENE.string() << '\n';
+		loadScene();
+		Gyros::Console::Print("scene loaded from " + DEMO_SCENE.string());
 		return true;
 	});
 
 	auto forEachModel = [&](auto&& draw) {
-		for (auto& [entity, component] : ecs.GetComponents(Gyros::MODEL_COMPONENT)) {
+		for (auto& [entity, component] : ecs.GetComponents(Gyros::MODEL_COMPONENT).components) {
 			if (entity == ACTIVE_CAMERA) {
 				continue;
 			}
@@ -373,6 +342,9 @@ static void Run() {
 				continue;
 			}
 			auto* model = reinterpret_cast<Gyros::ModelComponent*>(component.payload);
+			if (!assets.HasModel(model->modelID)) {
+				continue;
+			}
 			draw(entity, *model, ModelMatrix(*transform));
 		}
 	};
@@ -411,7 +383,7 @@ static void Run() {
 		glm::mat4 view = ViewMatrix(*cameraTransform);
 		glm::mat4 projection = cameraLens->projection;
 
-		Gyros::ComponentPool& environments = ecs.GetComponents(Gyros::ENVIRONMENT_COMPONENT);
+		auto& environments = ecs.GetComponents(Gyros::ENVIRONMENT_COMPONENT).components;
 		Gyros::EnvironmentComponent* env = environments.empty() ? nullptr : reinterpret_cast<Gyros::EnvironmentComponent*>(environments.begin()->second.payload);
 
 		if (env) {
@@ -422,7 +394,7 @@ static void Run() {
 		}
 
 		glm::vec3 pointRadiance(0.0f);
-		Gyros::ComponentPool& pointLights = ecs.GetComponents(Gyros::POINT_LIGHT_COMPONENT);
+		auto& pointLights = ecs.GetComponents(Gyros::POINT_LIGHT_COMPONENT).components;
 		auto* pointTransform = pointLights.empty() ? nullptr
 			: reinterpret_cast<Gyros::TransformComponent*>(ecs.GetComponent(pointLights.begin()->first, Gyros::TRANSFORM_COMPONENT));
 		if (pointTransform) {
@@ -434,7 +406,7 @@ static void Run() {
 		}
 
 		glm::vec3 spotRadiance(0.0f);
-		Gyros::ComponentPool& spotLights = ecs.GetComponents(Gyros::SPOT_LIGHT_COMPONENT);
+		auto& spotLights = ecs.GetComponents(Gyros::SPOT_LIGHT_COMPONENT).components;
 		auto* spotTransform = spotLights.empty() ? nullptr
 			: reinterpret_cast<Gyros::TransformComponent*>(ecs.GetComponent(spotLights.begin()->first, Gyros::TRANSFORM_COMPONENT));
 		if (spotTransform) {
@@ -450,7 +422,7 @@ static void Run() {
 		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-		if (env) {
+		if (env && assets.HasTexture(env->skybox)) {
 			glDepthMask(GL_FALSE);
 			skyShader.Use();
 			skyShader.SetUniform("cameraView", view);
@@ -470,11 +442,15 @@ static void Run() {
 		pbrShader.SetUniform("lightDirection", env ? env->sunDirection : glm::vec3(0.0f, -1.0f, 0.0f));
 		pbrShader.SetUniform("lightColor", env ? env->sunColor : glm::vec3(0.0f));
 		pbrShader.SetUniform("debugCascades", s_debugCascades ? 1 : 0);
-		if (env) {
+		if (env && assets.HasTexture(env->irradiance) && assets.HasTexture(env->prefiltered)) {
 			Gyros::Texture& prefiltered = assets.GetTexture(env->prefiltered);
 			pbrShader.SetUniform("prefilteredMaxLod", static_cast<float>(prefiltered.GetMipLevels() - 1));
 			assets.GetTexture(env->irradiance).Bind(0);
 			prefiltered.Bind(1);
+		} else {
+			pbrShader.SetUniform("prefilteredMaxLod", 0.0f);
+			blackCubemap.Bind(0);
+			blackCubemap.Bind(1);
 		}
 		assets.GetTexture(brdfLUT).Bind(2);
 		shadows.Bind(pbrShader, SHADOW_MAP_SLOT);
@@ -519,7 +495,7 @@ static void Run() {
 
 int main() {
 	try {
-		Gyros::Init(1280, 720, "Gyros");
+		Gyros::Init(1920, 1080, "Gyros");
 	} catch (const std::exception& e) {
 		std::cerr << e.what() << '\n';
 		return 1;

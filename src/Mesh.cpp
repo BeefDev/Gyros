@@ -1,5 +1,6 @@
 #include "Mesh.h"
 #include "Gyros.h"
+#include "Internal.h"
 
 #include <glad/glad.h>
 #include <algorithm>

@@ -37,13 +37,5 @@ namespace Gyros {
 		void End();
 
 		void Bind(Shader& receiver, DWORD slot);
-
-		Texture& GetTexture() {
-			return *m_depth;
-		}
-
-		DWORD GetResolution() const {
-			return m_depth->GetWidth();
-		}
 	};
 }

@@ -83,7 +83,6 @@ namespace Gyros {
 
 		void Bind(DWORD slot);
 
-		static DWORD GetParameterSlot();
 		static DWORD MaxMipLevels(DWORD width, DWORD height);
 
 	};

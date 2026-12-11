@@ -28,9 +28,5 @@ namespace Gyros {
 
 		void Resize(DWORD width, DWORD height);
 		Texture& Apply(Texture& hdrScene);
-
-		DWORD GetLevelCount() const {
-			return static_cast<DWORD>(m_levels.size());
-		}
 	};
 }

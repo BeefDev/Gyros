@@ -1,6 +1,7 @@
 #include "Cubemap.h"
 #include "FrameBuffer.h"
 #include "Gyros.h"
+#include "Internal.h"
 
 #include <glad/glad.h>
 #include <stdexcept>
@@ -9,7 +10,6 @@
 
 namespace Gyros {
 
-	Texture LoadTextureFile(const std::filesystem::path& path, bool srgb, bool generateMipmaps);
 
 	const char* const CUBEMAP_FACE_VERTEX_SOURCE = R"(#version 430 core
 layout(location = 0) in vec2 aPosition;

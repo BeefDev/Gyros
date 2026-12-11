@@ -31,9 +31,6 @@ namespace Gyros {
 		VertexContainer(VertexContainer&& other) noexcept;
 		VertexContainer& operator=(VertexContainer&& other) noexcept;
 
-		GeometryType GetGeometryType() { return m_geometryType; }
-		unsigned int GetIndicesAmount() { return m_indicesAmount; }
-
 		void Bind();
 
 		void UploadData(DWORD size, void* data);

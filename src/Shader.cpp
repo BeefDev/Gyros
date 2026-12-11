@@ -1,5 +1,6 @@
 #include "Shader.h"
 #include "Gyros.h"
+#include "Internal.h"
 
 #include <glad/glad.h>
 #include <glm/gtc/type_ptr.hpp>

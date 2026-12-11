@@ -1,5 +1,6 @@
 #include "FrameBuffer.h"
 #include "Gyros.h"
+#include "Internal.h"
 
 #include <glad/glad.h>
 #include <algorithm>
@@ -248,14 +249,6 @@ namespace Gyros {
 			return nullptr;
 		}
 		return m_attachments[point.firstSlot];
-	}
-
-	DWORD FrameBuffer::GetAttachmentMip(FBAttachment attachment) const {
-		return GetAttachment(attachment) ? m_mips[PointOf(attachment).firstSlot] : 0;
-	}
-
-	DWORD FrameBuffer::GetAttachmentLayer(FBAttachment attachment) const {
-		return GetAttachment(attachment) ? m_layers[PointOf(attachment).firstSlot] : 0;
 	}
 
 	void FrameBuffer::UpdateState(BlendMode blend) const {

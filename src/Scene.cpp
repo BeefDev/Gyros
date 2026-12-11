@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -56,7 +57,31 @@ namespace Gyros {
 		return value;
 	}
 
-	void SaveScene(const std::filesystem::path& file, const ECS& ecs, const AssetRegistry& assets, UUID activeCamera) {
+	static std::filesystem::path ToStoredPath(const std::filesystem::path& path, const std::filesystem::path& resourceRoot) {
+		if (path.empty()) {
+			return path;
+		}
+		std::filesystem::path relative = path.lexically_normal().lexically_relative(resourceRoot.lexically_normal());
+		if (relative.empty()) {
+			throw std::runtime_error("Asset path " + path.string() + " cannot be stored relative to " + resourceRoot.string());
+		}
+		return relative;
+	}
+
+	static std::filesystem::path FromStoredPath(const std::filesystem::path& path, const std::filesystem::path& resourceRoot) {
+		if (path.empty() || path.is_absolute()) {
+			return path;
+		}
+		return (resourceRoot / path).lexically_normal();
+	}
+
+	void SaveScene(const std::filesystem::path& file, const ECS& ecs, const AssetRegistry& assets, UUID activeCamera, const std::filesystem::path& resourceRoot) {
+		const auto& loadParams = assets.GetLoadParams();
+		std::unordered_map<UUID, std::u8string> storedPaths;
+		for (const auto& [id, params] : loadParams) {
+			storedPaths.emplace(id, ToStoredPath(params.path, resourceRoot).generic_u8string());
+		}
+
 		if (file.has_parent_path()) {
 			std::filesystem::create_directories(file.parent_path());
 		}
@@ -69,10 +94,9 @@ namespace Gyros {
 		Write(out, SCENE_VERSION);
 		Write(out, activeCamera.GetValue());
 
-		const auto& loadParams = assets.GetLoadParams();
 		Write(out, static_cast<DWORD>(loadParams.size()));
 		for (const auto& [id, params] : loadParams) {
-			std::u8string path = params.path.u8string();
+			const std::u8string& path = storedPaths.at(id);
 			Write(out, id.GetValue());
 			Write(out, static_cast<DWORD>(params.source));
 			Write(out, static_cast<DWORD>(path.size()));
@@ -88,8 +112,8 @@ namespace Gyros {
 		for (const auto& [componentType, pool] : pools) {
 			Write(out, componentType);
 			Write(out, static_cast<DWORD>(COMPONENT_PAYLOAD_SIZE));
-			Write(out, static_cast<DWORD>(pool.size()));
-			for (const auto& [entity, component] : pool) {
+			Write(out, static_cast<DWORD>(pool.components.size()));
+			for (const auto& [entity, component] : pool.components) {
 				Write(out, entity.GetValue());
 				out.write(reinterpret_cast<const char*>(component.payload), COMPONENT_PAYLOAD_SIZE);
 			}
@@ -104,7 +128,7 @@ namespace Gyros {
 		std::cerr << "Warning: failed to load asset " << (path.empty() ? std::string("<procedural>") : path.string()) << ": " << reason << '\n';
 	}
 
-	UUID LoadScene(const std::filesystem::path& file, ECS& ecs, AssetRegistry& assets) {
+	UUID LoadScene(const std::filesystem::path& file, ECS& ecs, AssetRegistry& assets, const std::filesystem::path& resourceRoot) {
 		std::ifstream in(file, std::ios::binary);
 		if (!in) {
 			throw std::runtime_error("Failed to open scene " + file.string());
@@ -134,7 +158,7 @@ namespace Gyros {
 			if (!in) {
 				throw std::runtime_error("Scene file is truncated");
 			}
-			asset.params.path = std::filesystem::path(path);
+			asset.params.path = FromStoredPath(std::filesystem::path(path), resourceRoot);
 			asset.params.srgb = Read<BYTE>(in) != 0;
 			asset.params.generateMipmaps = Read<BYTE>(in) != 0;
 			asset.params.segments = Read<DWORD>(in);
@@ -215,6 +239,9 @@ namespace Gyros {
 		}
 
 		ECS loaded;
+		for (const auto& [componentType, pool] : ecs.GetPools()) {
+			loaded.RegisterComponentType(componentType, pool.info);
+		}
 		for (const SavedPool& pool : savedPools) {
 			if (pool.payloadSize != COMPONENT_PAYLOAD_SIZE) {
 				std::cerr << "Warning: skipping component type " << pool.componentType << ": payload size " << pool.payloadSize

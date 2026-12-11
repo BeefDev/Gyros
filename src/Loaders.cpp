@@ -1,6 +1,7 @@
 #include "Loaders.h"
 #include "Cubemap.h"
 #include "IBL.h"
+#include "Internal.h"
 
 #include <glad/glad.h>
 #include <assimp/Importer.hpp>

@@ -31,13 +31,5 @@ namespace Gyros {
 		void SetModel(const glm::mat4& model);
 
 		void Bind(Shader& receiver, DWORD slot);
-
-		Texture& GetTexture() {
-			return *m_depth;
-		}
-
-		DWORD GetResolution() const {
-			return m_depth->GetWidth();
-		}
 	};
 }

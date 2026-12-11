@@ -1,4 +1,6 @@
 #include "Gyros.h"
+#include "Console.h"
+#include "Internal.h"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -6,20 +8,9 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
-#include <iostream>
 #include <stdexcept>
 
 namespace Gyros {
-
-	namespace Console {
-		void Start();
-		void Stop();
-		void Poll();
-		bool QuitRequested();
-	}
-
-	void ResetBoundVAO();
-	void ResetBoundProgram();
 
 	static GLFWwindow* s_handle = nullptr;
 	static EventDispatcher s_dispatcher;
@@ -52,8 +43,12 @@ namespace Gyros {
 		Dispatch(WINDOW_RESIZE_EVENT, WindowResizePayload{ width, height });
 	}
 
-	static void KeyCallback(GLFWwindow*, int key, int, int action, int) {
-		Dispatch(KEY_USE_EVENT, KeyUsePayload{ key, action });
+	static void KeyCallback(GLFWwindow*, int key, int, int action, int mods) {
+		Dispatch(KEY_USE_EVENT, KeyUsePayload{ key, action, mods });
+	}
+
+	static void CharCallback(GLFWwindow*, unsigned int codepoint) {
+		Dispatch(CHAR_EVENT, CharPayload{ codepoint });
 	}
 
 	static void MouseButtonCallback(GLFWwindow*, int button, int action, int) {
@@ -106,6 +101,7 @@ namespace Gyros {
 
 		glfwSetFramebufferSizeCallback(s_handle, FramebufferSizeCallback);
 		glfwSetKeyCallback(s_handle, KeyCallback);
+		glfwSetCharCallback(s_handle, CharCallback);
 		glfwSetMouseButtonCallback(s_handle, MouseButtonCallback);
 		glfwSetCursorPosCallback(s_handle, CursorPosCallback);
 		glfwSetScrollCallback(s_handle, ScrollCallback);
@@ -136,8 +132,8 @@ namespace Gyros {
 
 			BindScreen();
 
-			std::cout << "Gyros started (OpenGL " << reinterpret_cast<const char*>(glGetString(GL_VERSION)) << ")\n";
-			Console::Start();
+			s_dispatcher.PushHandlerFront(Console::HandleEvent);
+			Console::Print(std::string("Gyros started (OpenGL ") + reinterpret_cast<const char*>(glGetString(GL_VERSION)) + ")");
 		} catch (...) {
 			Exit();
 			throw;
@@ -222,7 +218,6 @@ namespace Gyros {
 
 	void StartFrame() {
 		glfwPollEvents();
-		Console::Poll();
 
 		double now = glfwGetTime();
 		s_frameTime = static_cast<float>(std::min(now - s_lastFrameTime, MAX_FRAME_TIME));
@@ -234,6 +229,9 @@ namespace Gyros {
 	}
 
 	void EndFrame() {
+		if (!s_handle)
+			return;
+		Console::Render();
 		glfwSwapBuffers(s_handle);
 	}
 }

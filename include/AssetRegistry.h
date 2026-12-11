@@ -33,6 +33,8 @@ namespace Gyros {
 	public:
 		UUID Add(VertexContainer&& model, const LoadParams& params, UUID id = UUID());
 		UUID Add(Texture&& texture, const LoadParams& params, UUID id = UUID());
+		bool HasModel(UUID id) const;
+		bool HasTexture(UUID id) const;
 		VertexContainer& GetModel(UUID id);
 		Texture& GetTexture(UUID id);
 		const std::unordered_map<UUID, LoadParams>& GetLoadParams() const;
