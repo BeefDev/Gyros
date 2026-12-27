@@ -40,6 +40,5 @@ namespace Gyros {
 		void Draw();
 
 		static VertexContainer CreateFullscreenTriangle();
-		static VertexContainer CreateSphere(DWORD segments = 64, DWORD rings = 32);
 	};
 }

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common.h"
-#include "RenderState.h"
+#include "Gyros.h"
 #include "Texture.h"
 
 #include <array>

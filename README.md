@@ -1,5 +1,7 @@
 # Gyros
 
+![The demo scene: a grid of PBR spheres lit by the sun, a point light and a red spotlight](docs/screenshot.png)
+
 Gyros is a small OpenGL 4.3 core-profile rendering engine written in C++20 for Windows/MSVC. It has:
 
 - **Physically based shading** with split-sum **image-based lighting**: irradiance map, GGX-prefiltered specular map and a BRDF LUT, baked from equirectangular HDR panoramas and cached on disk.
@@ -56,7 +58,11 @@ cmake --build build --target Gyros --config Debug  # or: cmake --build --preset 
 
 Sources are collected with `GLOB_RECURSE … CONFIGURE_DEPENDS` over `src/*.cpp`, `include/*.h` and `src/*.h`, so new files are picked up on the next build.
 
-The demo finds its resources through `GYROS_RESOURCE_ROOT`, a compile definition that holds the repository's absolute path. The executable therefore runs from any working directory, but only on the machine that built it (see [§13](#13-conventions-invariants-and-known-limitations)).
+`Gyros.exe` is written to the repository root, next to `resources/`; Debug and Release overwrite each other there. The demo loads everything from the fixed relative path `resources`, so run it with the folder containing the executable as the working directory (double-clicking it or starting it from Visual Studio does this).
+
+CMake stores absolute paths in the generated `build/` tree. After moving the repository, delete `build/` and configure again.
+
+The entities in `demo.gysc` are named: `floor`, `backwall`, `sphere_<row>_<column>` (`sphere_1_1` is top left, row 8 is the glowing one), `point_light`, `spot_light`, `camera_main` (active at startup), `camera_closeup` and `world` (environment and sun).
 
 ### Demo controls
 
@@ -65,9 +71,11 @@ The demo finds its resources through `GYROS_RESOURCE_ROOT`, a compile definition
 | Hold LMB / RMB + move mouse | look around (the cursor is captured while a button is held) |
 | `W A S D`, `Space`, `Left Shift` | move / up / down |
 | `C` | toggle the cascade debug tint |
-| `Tab` | cycle the console: closed → small bar → large panel → closed |
+| `/` | open the console (small bar) |
+| `Tab` | with the console open, toggle small bar / large panel |
+| `Esc` | close the console |
 
-Useful console commands: `/help`, `/exp <f>`, `/gamma <f>`, `/othercam`, `/savescene`, `/loadscene`, `/ents`, `/inspect`, `/set`. See [§10](#10-console-and-debug-commands).
+Useful console commands: `/help`, `/exp <f>` (default 0.5), `/gamma <f>`, `/othercam`, `/savescene`, `/loadscene`, `/ents`, `/inspect`, `/set`. See [§10](#10-console-and-debug-commands).
 
 ---
 
@@ -75,23 +83,19 @@ Useful console commands: `/help`, `/exp <f>`, `/gamma <f>`, `/othercam`, `/saves
 
 ```
 include/            public, client-facing API
-  common.h          DWORD/QWORD/BYTE aliases, shared_ptr/make_shared
-  Gyros.h           Init/Exit, frame loop, window events, BindScreen
+  common.h          DWORD/QWORD/BYTE aliases, shared_ptr/make_shared, RESOURCES (resource directory)
+  Gyros.h           Init/Exit, frame loop, window events, BindScreen, BlendMode, SaveScene/LoadScene
   Event.h           Event + EventDispatcher
-  RenderState.h     BlendMode
   Texture.h         Texture (2D, 2D array, cubemap) + format enums
   FrameBuffer.h     FrameBuffer + FBAttachment
-  Mesh.h            VertexContainer (VAO/VBO/EBO), sphere, fullscreen triangle
+  Mesh.h            VertexContainer (VAO/VBO/EBO), fullscreen triangle
   Shader.h          Shader program + SetUniform
   UUID.h            64-bit random entity/asset id
-  AssetRegistry.h   UUID → mesh / texture / LoadParams
-  Loaders.h         LoadMesh, LoadTexture, CreateSphere, LoadEnvironment
+  AssetRegistry.h   UUID → mesh / texture / LoadParams; LoadMesh, LoadTexture, LoadEnvironment
   ECS.h             ECS, components, reflection (ComponentInfo/FieldInfo)
-  Scene.h           SaveScene / LoadScene
   Bloom.h           Bloom post-process
-  CascadedShadowMap.h / PointShadowMap.h / SpotShadowMap.h
-  Console.h         in-window console API
-  DebugCommands.h   RegisterDebugCommands
+  ShadowMaps.h      CascadedShadowMap, PointShadowMap, SpotShadowMap
+  Console.h         in-window console API, RegisterDebugCommands
 
 src/                implementations + private headers
   Internal.h        engine-only hooks (context check, blend helper, console internals…)
@@ -100,8 +104,9 @@ src/                implementations + private headers
   main.cpp          the demo client
 
 resources/
-  shaders/          pbr, skybox, tonemap, cascaded_sm, point_sm, spot_sm, console, simple
-  models/           cube.obj (also the skybox mesh), pyramid.obj
+  shaders/          pbr, skybox, tonemap, cascaded_sm, point_sm, spot_sm, console, wireframe
+  models/           cube.obj (also the skybox mesh), pyramid.obj (UVs: base = left half, sides = right half), sphere.obj
+  textures/         flashlight_emission.png (makes only the base of the spotlight's pyramid glow)
   environments/     *.hdr panoramas (+ generated *_IRRADIANCE.bin, *_PREFILTERED.bin, BRDF.png)
   fonts/            JetBrains Mono (OFL) for the console
   scenes/           demo.gysc
@@ -123,8 +128,8 @@ external/           glad, stb implementation units
                                 │               │              │
         ┌───────────────────────▼──┐   ┌────────▼───────┐  ┌───▼──────────────┐
   world │ ECS  ◄── DebugCommands ──┼──►│ AssetRegistry  │  │ Console          │
-        │  ▲          │            │   │  ▲             │  │ (font atlas, log,│
-        │  └── Scene ─┼────────────┼──►│  └── Loaders ──┼─►│  command table)  │
+        │  ▲          │            │   │ (loads and     │  │ (font atlas, log,│
+        │  └── Scene ─┼────────────┼──►│  owns assets)  │  │  command table)  │
         └─────────────┼────────────┘   └───────┬────────┘  └───▲──────────────┘
                       └──────────────────────────────────────►─┘
                                                │ (LoadEnvironment)
@@ -257,7 +262,7 @@ bool IsComplete() const;
 
 This class owns a VAO, VBO and EBO. You call `Bind()`, then `UploadData(bytes, ptr)`, `UploadIndices(count, DWORD*)`, `SetLayout({ {GL_FLOAT, n, byteOffset}, … })` and `Draw()`, which issues an indexed draw with 32-bit indices.
 
-The engine's standard vertex layout is an interleaved **position (loc 0, vec3), normal (loc 1, vec3), uv (loc 2, vec2)**, used by both `LoadMesh` and `CreateSphere`. `CreateFullscreenTriangle()` emits a single 2D-position oversized triangle that every fullscreen pass uses.
+The engine's standard vertex layout is an interleaved **position (loc 0, vec3), normal (loc 1, vec3), uv (loc 2, vec2)**, used by `AssetRegistry::LoadMesh`. `CreateFullscreenTriangle()` emits a single 2D-position oversized triangle that every fullscreen pass uses.
 
 ### `Shader`
 
@@ -276,8 +281,6 @@ A 64-bit id. The default constructor draws a random **non-zero** value from a th
 ### `AssetRegistry`
 
 ```cpp
-UUID Add(VertexContainer&&, const LoadParams&, UUID id = UUID());
-UUID Add(Texture&&,         const LoadParams&, UUID id = UUID());
 bool HasModel(UUID) const;   VertexContainer& GetModel(UUID);
 bool HasTexture(UUID) const; Texture& GetTexture(UUID);
 const std::unordered_map<UUID, LoadParams>& GetLoadParams() const;
@@ -287,24 +290,22 @@ The registry owns meshes and textures in two maps. A third map records **how eac
 
 ```cpp
 struct LoadParams {
-    AssetSource source;           // MESH_FILE, TEXTURE_FILE, SPHERE,
+    AssetSource source;           // MESH_FILE, TEXTURE_FILE,
                                   // ENVIRONMENT_SKYBOX / _IRRADIANCE / _PREFILTERED
-    std::filesystem::path path;   // empty for procedural assets
+    std::filesystem::path path;
     bool srgb = true, generateMipmaps = true;
-    DWORD segments = 64, rings = 32;
 };
 ```
 
-`LoadParams` is what makes scenes portable. A scene stores *recipes*, not pixel data. `Add` throws on `UUID(0)` or on an id that is already taken. `Get*` throws `std::out_of_range` for unknown ids, so use `Has*` for optional references. Work textures (render targets, shadow maps, bloom chains, the BRDF bake) deliberately stay outside the registry.
+`LoadParams` is what makes scenes portable. A scene stores *recipes*, not pixel data. The loading methods throw on `UUID(0)` or on an id that is already taken. `Get*` throws `std::out_of_range` for unknown ids, so use `Has*` for optional references. Work textures (render targets, shadow maps, bloom chains, the BRDF bake) deliberately stay outside the registry.
 
-### Loaders (`Loaders.h`)
+### Loading (`AssetRegistry` methods)
 
-| Function | Behavior |
+| Method | Behavior |
 |---|---|
-| `LoadMesh(assets, path, id)` | Assimp with `Triangulate | JoinIdenticalVertices | PreTransformVertices | SortByPType | GenNormals`. All meshes in the file are flattened into one `VertexContainer` using the standard layout. UVs default to (0,0) when missing. |
-| `LoadTexture(assets, path, srgb, mips, id)` | stb_image, 2D only, flipped vertically. 1–4 channels map to R/RG/RGB/RGBA. LDR files use `*_8`, or `SRGB(A)_8` for 3/4 channels when `srgb` is set. `.hdr` files become `*_16F`. |
-| `CreateSphere(assets, segments, rings, id)` | UV sphere with equirectangular UVs. |
-| `LoadEnvironment(assets, path, recompute, cache, ids)` | The full IBL pipeline (below). Returns `EnvironmentTextures {skybox, irradiance, prefiltered}`. |
+| `LoadMesh(path, id)` | Assimp with `Triangulate | JoinIdenticalVertices | PreTransformVertices | SortByPType | GenNormals`. All meshes in the file are flattened into one `VertexContainer` using the standard layout. UVs default to (0,0) when missing. |
+| `LoadTexture(path, srgb, mips, id)` | stb_image, 2D only, flipped vertically. 1–4 channels map to R/RG/RGB/RGBA. LDR files use `*_8`, or `SRGB(A)_8` for 3/4 channels when `srgb` is set. `.hdr` files become `*_16F`. |
+| `LoadEnvironment(path, recompute, cache, ids)` | The full IBL pipeline (below). Returns `EnvironmentTextures {skybox, irradiance, prefiltered}`. |
 
 Every loader takes an optional `id`. This lets `LoadScene` restore assets under the ids they were saved with, so component references stay valid.
 
@@ -322,7 +323,7 @@ panorama.hdr ──LoadTextureFile──► RGB16F 2D ──LoadEquirectangularC
 - **Cubemap conversion:** `RenderCubemapFaces` (private, `Cubemap.cpp`) attaches each face of a cubemap mip to a temporary FBO and draws a fullscreen triangle. A shared GLSL snippet, `FaceDirection(p)`, maps clip-space `p` to the GL cube face direction (with the `face` uniform selecting the face). The conversion shader samples the panorama with `atan`/`asin`.
 - **Irradiance:** uniform hemisphere integration (step 0.025 rad) that samples a ~64² mip of the source so the result does not alias. The output is radiance × π, so the PBR shader multiplies by albedo with no extra factor.
 - **Prefiltered specular:** GGX importance sampling with Hammersley points. Roughness is `mip / (mips - 1)`. The source mip for each sample comes from the sample's PDF solid angle (Karis' *filtered importance sampling*), which removes fireflies. Mip 0 copies the source directly.
-- **BRDF LUT:** x = N·V, y = roughness. It stores the split-sum scale and bias in R/G. It is written to an 8-bit PNG *flipped*, so that `LoadTexture` (which flips on load) reads it the right way up. The client loads it as a normal texture with `LoadTexture(assets, dir/"BRDF.png", false, false)`. It is not part of `EnvironmentComponent` because it does not depend on the environment.
+- **BRDF LUT:** x = N·V, y = roughness. It stores the split-sum scale and bias in R/G. It is written to an 8-bit PNG *flipped*, so that `LoadTexture` (which flips on load) reads it the right way up. The client loads it as a normal texture with `LoadTexture(dir/"BRDF.png", false, false)`. It is not part of `EnvironmentComponent` because it does not depend on the environment.
 - **Cache format (`GYCM`):** magic `GYCM`, `DWORD version = 1`, `DWORD size`, `DWORD mipCount`, then RGBA32F texels for each mip, with 6 faces per mip. A missing, corrupt or mismatched file is regenerated. `recompute = true` forces a rebuild, and `cache = false` skips writing. The panorama → skybox conversion is never cached; it always runs on load.
 
 ---
@@ -394,26 +395,26 @@ This metadata is all that `DebugCommands` uses to list, print, parse and edit *a
 | `LENS_COMPONENT` | `lens` | `LensComponent` | `projection` (MAT4, read-only in the console) |
 | `NAME_COMPONENT` | `name` | `NameComponent` | `name` (NAME, `char[64]`, NUL-padded). Build it with `MakeNameComponent(sv)`, which truncates to 63 characters. |
 
-A **camera** is any entity with a Transform + Lens. Lights take their position from their Transform. Cameras look down local −Z: view = inverse(rotation) · translate(−pos).
+A **camera** is any entity with a Transform + Lens. Lights take their position from their Transform. Cameras look down local −Z: view = inverse(rotation) · translate(−pos). Lights and cameras need no model or material component: the demo renderer draws a built-in model for them (see [§11](#11-the-demo-client-a-full-frame)).
 
 ---
 
 ## 8. Scene files
 
 ```cpp
-void SaveScene(const path& file, const ECS&, const AssetRegistry&, UUID activeCamera, const path& resourceRoot);
-UUID LoadScene(const path& file, ECS&, AssetRegistry&, const path& resourceRoot);  // returns the active camera
+void SaveScene(const path& file, const ECS&, const AssetRegistry&, UUID activeCamera);
+UUID LoadScene(const path& file, ECS&, AssetRegistry&);  // returns the active camera
 ```
 
-### Format: `GYSC` version 1, little-endian, raw
+### Format: `GYSC` version 2, little-endian, raw
 
 ```
 char[4]  "GYSC"
-DWORD    version = 1
+DWORD    version = 2
 QWORD    activeCamera
 DWORD    assetCount
   repeat: QWORD id, DWORD source, DWORD pathBytes, u8 path[pathBytes] (UTF-8, '/' separators,
-          relative to resourceRoot; empty for procedural), BYTE srgb, BYTE mips, DWORD segments, DWORD rings
+          relative to RESOURCES), BYTE srgb, BYTE mips
 DWORD    poolCount
   repeat: DWORD componentType, DWORD payloadSize (=64), DWORD count,
           repeat: QWORD entity, BYTE payload[payloadSize]
@@ -425,7 +426,7 @@ DWORD    poolCount
 2. Each asset whose id is not already in the registry is rebuilt from its `LoadParams` under its saved id. The three environment entries that share a path are grouped into a single `LoadEnvironment` call. A failed asset prints a warning and loading continues. Components that point at the missing asset will then reference an unknown id, and the client must tolerate that (the demo skips or substitutes).
 3. A new `ECS` is built, copying the old ECS's `ComponentInfo`s. Pools with a different payload size are skipped with a warning. The new ECS then replaces the old one.
 
-Asset paths are stored **relative to `resourceRoot`**. They are computed *before* the output file is opened, so a path that cannot be represented throws without truncating an existing scene. On load, relative paths are resolved against `resourceRoot`; absolute paths are still accepted. Payloads are stored raw, so a scene is tied to the component struct layouts. Changing a component's layout requires re-saving or migrating scenes.
+Asset paths are stored **relative to `RESOURCES`** (`common.h`). They are computed *before* the output file is opened, so a path that cannot be represented throws without truncating an existing scene. On load, relative paths are resolved against `RESOURCES`; absolute paths are still accepted. Payloads are stored raw, so a scene is tied to the component struct layouts. Changing a component's layout requires re-saving or migrating scenes.
 
 ---
 
@@ -509,7 +510,7 @@ The console is a self-contained immediate-mode overlay:
 
 - **`Console::Load(fontPath, shaderPath, pixelHeight = 20)`** bakes ASCII 32–126 with `stb_truetype` into a 512×514 `R_8` atlas. The two extra rows are white and give solid-rectangle UVs, so text and panels are drawn by a single shader (`console.*`) from a single `VertexContainer`. That container is rebuilt and re-uploaded every frame. Until `Load` is called, the console ignores input.
 - **Rendering:** `Console::Render`, called inside `EndFrame`, draws to the default framebuffer with alpha blending and with depth and sRGB disabled. It uses pixel-space quads with per-vertex color and a `screenSize` uniform.
-- **Modes (`Tab`):**
+- **Modes** (`/` opens the small bar with the `/` already typed, `Tab` toggles small/large, `Esc` closes):
   - *closed*;
   - *small*: an input bar at the bottom, with the last few log lines fading out above it over about 6 s;
   - *large*: a panel over the top 45 % of the screen with a wrapped log and a scrollbar. PageUp, PageDown and the mouse wheel scroll it.
@@ -520,16 +521,14 @@ The console is a self-contained immediate-mode overlay:
   ```cpp
   RegisterCommand(name, description, std::function<bool()>)                  // no args
   RegisterCommand(name, description, std::function<bool(float)>)             // <float>
-  RegisterCommand(name, description, std::function<bool(const glm::vec3&)>) // {x,y,z} | x,y,z | x y z
   RegisterCommand(name, description, usage, std::function<bool(std::span<const std::string_view>)>)
-  UnregisterCommand(name);
   ```
 
   Returning `false` prints the usage string. The tokenized overload splits on whitespace, keeps `{…}` groups together and strips `"…"` quotes. Numeric parsing rejects `nan` and `inf`.
 
-### Debug commands (`DebugCommands.h`)
+### Debug commands (`Console.h`)
 
-`RegisterDebugCommands(ecs, assets, isProtected)` installs world-editing commands. They work on **any** component through its `ComponentInfo`, without knowing the C++ types. The handlers keep references to `ecs` and `assets`.
+`Console::RegisterDebugCommands(ecs, assets, isProtected)` installs world-editing commands. They work on **any** component through its `ComponentInfo`, without knowing the C++ types. The handlers keep references to `ecs` and `assets`.
 
 | Command | Purpose |
 |---|---|
@@ -548,7 +547,7 @@ The console is a self-contained immediate-mode overlay:
   - `ANGLE` is shown and entered in degrees.
   - `ROTATION` is shown and entered as `{axis} degrees`. `+=` and `-=` pre-multiply a world-space rotation.
   - `VEC3` and `DIRECTION` accept `.x/.y/.z` or `.r/.g/.b` element access. `DIRECTION` is re-normalized.
-  - Asset fields accept readable names (the path stem, `sphere`, `<stem>_skybox` / `_irradiance` / `_prefiltered`, or `none`) or id prefixes. The choices are filtered by asset kind through `LoadParams.source`.
+  - Asset fields accept readable names (the path stem, `<stem>_skybox` / `_irradiance` / `_prefiltered`, or `none`) or id prefixes. The choices are filtered by asset kind through `LoadParams.source`.
   - `MAT4` is read-only.
   - `NAME` edits go through rename validation: the name must be unique, must not contain spaces or `.`, must not start with `#`, and must not be a component name.
 - **Validation:** edits are applied to a copy and committed only if `ValidateComponent` passes. A spotlight needs `0 ≤ inner < outer < 89°`. A light's `maxDist` must exceed the shadow near planes. The checks mirror the shadow maps' own preconditions, so a console typo cannot make the next frame throw.
@@ -559,7 +558,7 @@ The console is a self-contained immediate-mode overlay:
 
 Startup in `main.cpp`:
 
-1. `Gyros::Init(1920, 1080)`. Then `Console::Load`, and loading of the `skybox`, `pbr` and `tonemap` shaders.
+1. `Gyros::Init(1920, 1080)`. Then `Console::Load`, and loading of the `skybox`, `pbr`, `wireframe` and `tonemap` shaders.
 2. Creation of the `AssetRegistry`, a **1×1 white texture** (fallback for material maps) and a **1×1 black cubemap** (fallback IBL when the environment's maps are missing). Then the three shadow maps, the HDR target (`RGBA16F` + `DEPTH_24`) and `Bloom`.
 3. `LoadScene(demo.gysc)` selects the active camera:
    - the scene's saved camera;
@@ -567,7 +566,7 @@ Startup in `main.cpp`:
    - otherwise a newly spawned `camera` entity.
 
    If loading fails, an empty scene is used. Lens projections are rebuilt from `CAMERA_FOV/NEAR/FAR` after every load and whenever the window is resized.
-4. The demo looks up `models/cube.obj` (the skybox mesh) and `environments/BRDF.png` in the registry by path, and loads them if the scene does not have them.
+4. The demo looks up `models/cube.obj` (the skybox mesh), `models/sphere.obj` (point lights), `models/pyramid.obj` (spotlights and cameras), `environments/BRDF.png` and `textures/flashlight_emission.png` in the registry by path, and loads them if the scene does not have them.
 5. It registers the debug commands (entities with an environment or lens component are protected) plus `/exp`, `/gamma`, `/othercam`, `/savescene` and `/loadscene`. It pushes the camera and debug-key handlers to the *back* of the dispatcher.
 
 Each frame:
@@ -582,14 +581,17 @@ StartFrame ─► move camera (WASD × frameTime) ─► resize targets/bloom/le
   main     ─► hdr.Bind(true); clear
   pass     ─► skybox (depth mask off) if env.skybox exists
            ─► pbr: camera, sun, IBL (0,1), BRDF LUT (2), CSM (3), point (4), spot (5)
-                  for each MODEL entity (except the active camera) with a transform and a known mesh:
+                  for each MODEL entity with a transform and a known mesh:
                       model/normal matrix, material (or defaults), maps (6–9, white fallback), draw
+                  for each point light: black sphere, emission = radiance
+                  for each spotlight:   dark metal pyramid, base emission = radiance (flashlight_emission.png)
   post     ─► bloom.Apply(hdrColor)
            ─► BindScreen(false); tonemap(hdr, bloom, exposure, gamma) over the fullscreen triangle
+           ─► wireframe: a pyramid per inactive camera as orange lines, tested against the HDR depth
 EndFrame   ─► console overlay, swap
 ```
 
-"Casters" are every model entity with `castsShadow` set (the active camera excepted), drawn once per shadow map, each map using a single draw per mesh. Only the **first** point light and the **first** spotlight in their pools are rendered and shadowed, and only the first environment is used. The order of an `unordered_map` is arbitrary, so "first" is too.
+"Casters" are every model entity with `castsShadow` set (the built-in light and camera models cast none), drawn once per shadow map, each map using a single draw per mesh. Only the **first** point light and the **first** spotlight in their pools are rendered and shadowed, and only the first environment is used. The order of an `unordered_map` is arbitrary, so "first" is too.
 
 ---
 
@@ -614,12 +616,12 @@ EndFrame   ─► console overlay, swap
 |---|---|---|
 | `pbr` | vert, frag | lit geometry (see §9.1) |
 | `skybox` | vert, frag | cubemap background (`samplerCube` @0) |
+| `wireframe` | vert, frag | unlit single color, discarded behind the scene depth (@0); inactive cameras, drawn with `GL_LINE` polygon mode |
 | `tonemap` | vert, frag | bloom mix, exposure, AgX, gamma |
 | `cascaded_sm` | vert, geom, frag | CSM depth (4 GS invocations) |
 | `point_sm` | vert, geom, frag | cube depth with linear distance (6 GS invocations) |
 | `spot_sm` | vert, frag | spotlight depth |
 | `console` | vert, frag | console quads (R8 atlas as alpha) |
-| `simple` | vert, frag | legacy Phong in view space (not used by the demo) |
 
 `Cubemap.cpp`, `IBL.cpp` and `Bloom.cpp` still embed their GLSL as strings. The project rule is that new shaders live in their own files under `resources/shaders`, and these three are due to be migrated.
 
@@ -649,8 +651,6 @@ EndFrame   ─► console overlay, swap
 - Include order: project headers (`"…"`) first, a blank line, then all external and standard headers as one block.
 
 **Known limitations / TODO**
-- `GYROS_RESOURCE_ROOT` compiles this machine's absolute repository path into the executable. Before shipping, resolve resources relative to the executable or a configured location and remove the define from `CMakeLists.txt`.
 - Only one shadowed point light, one spotlight and one environment are used per frame. There is no clustered or deferred lighting, no frustum culling and no instancing beyond the shadow geometry shaders.
 - Meshes are flattened into one `VertexContainer` per file. There are no per-submesh materials, no tangents and no normal mapping.
-- The committed `demo.gysc` was saved before `NameComponent` existed, so its entities appear as `#id` until you rename them and re-save.
 - Windows/MSVC only, and glad is still generated for GL 3.3 even though the context is 4.3.

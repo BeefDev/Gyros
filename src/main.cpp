@@ -1,17 +1,12 @@
 #include "AssetRegistry.h"
 #include "Bloom.h"
-#include "CascadedShadowMap.h"
 #include "Console.h"
-#include "DebugCommands.h"
 #include "ECS.h"
 #include "FrameBuffer.h"
 #include "Gyros.h"
-#include "Loaders.h"
 #include "Mesh.h"
-#include "PointShadowMap.h"
 #include "Shader.h"
-#include "Scene.h"
-#include "SpotShadowMap.h"
+#include "ShadowMaps.h"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -28,7 +23,8 @@
 #include <string>
 #include <vector>
 
-static const std::filesystem::path RESOURCES = std::filesystem::path(GYROS_RESOURCE_ROOT) / "resources";
+using Gyros::RESOURCES;
+
 static const std::filesystem::path DEMO_SCENE = RESOURCES / "scenes/demo.gysc";
 
 static constexpr float BLOOM_STRENGTH = 0.04f;
@@ -42,6 +38,8 @@ static constexpr float CAMERA_FAR = 100.0f;
 static constexpr float CAMERA_MOVE_SPEED = 5.0f;
 static constexpr float CAMERA_LOOK_SENSITIVITY = 0.002f;
 static const float CAMERA_MAX_PITCH = glm::radians(89.0f);
+static constexpr glm::vec3 CAMERA_WIREFRAME_COLOR(1.0f, 0.5f, 0.0f);
+static constexpr float CAMERA_WIREFRAME_WIDTH = 2.0f;
 
 static bool s_debugCascades = false;
 static Gyros::ECS* s_ecs = nullptr;
@@ -185,8 +183,8 @@ static void Run() {
 	Gyros::Console::Load(RESOURCES / "fonts/JetBrainsMono-Regular.ttf", RESOURCES / "shaders/console");
 	Gyros::Shader skyShader = Gyros::Shader::LoadShader(RESOURCES / "shaders/skybox");
 	Gyros::Shader pbrShader = Gyros::Shader::LoadShader(RESOURCES / "shaders/pbr");
+	Gyros::Shader wireframeShader = Gyros::Shader::LoadShader(RESOURCES / "shaders/wireframe");
 	Gyros::Shader tonemapShader = Gyros::Shader::LoadShader(RESOURCES / "shaders/tonemap");
-
 
 	Gyros::AssetRegistry assets;
 
@@ -207,10 +205,10 @@ static void Run() {
 	Gyros::PointShadowMap pointShadows(RESOURCES / "shaders/point_sm");
 	Gyros::SpotShadowMap spotShadows(RESOURCES / "shaders/spot_sm");
 
-	float exposure = 1.0f;
+	float exposure = 0.5f;
 	float gamma = 2.2f;
 
-	Gyros::Console::RegisterCommand("exp", "set exposure (> 0)", [&](float value) {
+	Gyros::Console::RegisterCommand("exp", "set exposure (> 0, default 0.5)", [&](float value) {
 		if (value <= 0.0f) {
 			return false;
 		}
@@ -231,11 +229,12 @@ static void Run() {
 
 	Gyros::FrameBuffer hdr;
 	Gyros::shared_ptr<Gyros::Texture> hdrColor;
+	Gyros::shared_ptr<Gyros::Texture> hdrDepth;
 	auto createTargets = [&](Gyros::DWORD width, Gyros::DWORD height) {
 		hdrColor = Gyros::make_shared<Gyros::Texture>(Gyros::TextureType::TEXTURE_2D, Gyros::RenderTargetFormat::RGBA_16F, width, height);
 		hdr.SetAttachment(Gyros::FBAttachment::COLOR_0, hdrColor);
-		hdr.SetAttachment(Gyros::FBAttachment::DEPTH,
-			Gyros::make_shared<Gyros::Texture>(Gyros::TextureType::TEXTURE_2D, Gyros::RenderTargetFormat::DEPTH_24, width, height));
+		hdrDepth = Gyros::make_shared<Gyros::Texture>(Gyros::TextureType::TEXTURE_2D, Gyros::RenderTargetFormat::DEPTH_24, width, height);
+		hdr.SetAttachment(Gyros::FBAttachment::DEPTH, hdrDepth);
 		if (!hdr.IsComplete()) {
 			throw std::runtime_error("HDR framebuffer is incomplete");
 		}
@@ -272,7 +271,7 @@ static void Run() {
 		}
 		if (camera == Gyros::UUID(0)) {
 			camera = Gyros::UUID();
-			Gyros::TransformComponent transform{ glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f) };
+			Gyros::TransformComponent transform{ glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(0.5f) };
 			Gyros::LensComponent lens{ glm::mat4(1.0f) };
 			Gyros::NameComponent name = Gyros::MakeNameComponent("camera");
 			ecs.AddComponent(camera, Gyros::TRANSFORM_COMPONENT, &transform, sizeof(transform));
@@ -285,7 +284,7 @@ static void Run() {
 		updateLenses(static_cast<float>(size.x) / static_cast<float>(size.y));
 	};
 	auto loadScene = [&]() {
-		useCamera(Gyros::LoadScene(DEMO_SCENE, ecs, assets, RESOURCES));
+		useCamera(Gyros::LoadScene(DEMO_SCENE, ecs, assets));
 	};
 	try {
 		loadScene();
@@ -294,14 +293,21 @@ static void Run() {
 		useCamera(Gyros::UUID(0));
 	}
 
-	const std::filesystem::path skyboxMeshPath = RESOURCES / "models/cube.obj";
-	const std::filesystem::path brdfPath = RESOURCES / "environments/BRDF.png";
-	std::optional<Gyros::UUID> skyboxMesh = findAsset(skyboxMeshPath);
-	Gyros::UUID cubeModel = skyboxMesh ? *skyboxMesh : Gyros::LoadMesh(assets, skyboxMeshPath);
-	std::optional<Gyros::UUID> brdfAsset = findAsset(brdfPath);
-	Gyros::UUID brdfLUT = brdfAsset ? *brdfAsset : Gyros::LoadTexture(assets, brdfPath, false, false);
+	auto requireMesh = [&](const std::filesystem::path& path) {
+		std::optional<Gyros::UUID> existing = findAsset(path);
+		return existing ? *existing : assets.LoadMesh(path);
+	};
+	auto requireTexture = [&](const std::filesystem::path& path, bool srgb) {
+		std::optional<Gyros::UUID> existing = findAsset(path);
+		return existing ? *existing : assets.LoadTexture(path, srgb, false);
+	};
+	Gyros::UUID cubeModel = requireMesh(RESOURCES / "models/cube.obj");
+	Gyros::UUID sphereModel = requireMesh(RESOURCES / "models/sphere.obj");
+	Gyros::UUID pyramidModel = requireMesh(RESOURCES / "models/pyramid.obj");
+	Gyros::UUID brdfLUT = requireTexture(RESOURCES / "environments/BRDF.png", false);
+	Gyros::UUID flashlightEmission = requireTexture(RESOURCES / "textures/flashlight_emission.png", true);
 
-	Gyros::RegisterDebugCommands(ecs, assets, [&](Gyros::UUID entity) {
+	Gyros::Console::RegisterDebugCommands(ecs, assets, [&](Gyros::UUID entity) {
 		return ecs.HasComponent(entity, Gyros::ENVIRONMENT_COMPONENT) || ecs.HasComponent(entity, Gyros::LENS_COMPONENT);
 	});
 	Gyros::Console::RegisterCommand("othercam", "switch to the next camera (entity with a lens)", [&]() {
@@ -322,7 +328,7 @@ static void Run() {
 		return true;
 	});
 	Gyros::Console::RegisterCommand("savescene", "save the scene to resources/scenes/demo.gysc", [&]() {
-		Gyros::SaveScene(DEMO_SCENE, ecs, assets, ACTIVE_CAMERA, RESOURCES);
+		Gyros::SaveScene(DEMO_SCENE, ecs, assets, ACTIVE_CAMERA);
 		Gyros::Console::Print("scene saved to " + DEMO_SCENE.string());
 		return true;
 	});
@@ -332,21 +338,21 @@ static void Run() {
 		return true;
 	});
 
-	auto forEachModel = [&](auto&& draw) {
-		for (auto& [entity, component] : ecs.GetComponents(Gyros::MODEL_COMPONENT).components) {
-			if (entity == ACTIVE_CAMERA) {
-				continue;
-			}
+	auto forEachWithTransform = [&](Gyros::ComponentType componentType, auto&& draw) {
+		for (auto& [entity, component] : ecs.GetComponents(componentType).components) {
 			auto* transform = reinterpret_cast<Gyros::TransformComponent*>(ecs.GetComponent(entity, Gyros::TRANSFORM_COMPONENT));
-			if (!transform) {
-				continue;
+			if (transform) {
+				draw(entity, component.payload, ModelMatrix(*transform));
 			}
-			auto* model = reinterpret_cast<Gyros::ModelComponent*>(component.payload);
-			if (!assets.HasModel(model->modelID)) {
-				continue;
-			}
-			draw(entity, *model, ModelMatrix(*transform));
 		}
+	};
+	auto forEachModel = [&](auto&& draw) {
+		forEachWithTransform(Gyros::MODEL_COMPONENT, [&](Gyros::UUID entity, Gyros::BYTE* payload, const glm::mat4& matrix) {
+			auto* model = reinterpret_cast<Gyros::ModelComponent*>(payload);
+			if (assets.HasModel(model->modelID)) {
+				draw(entity, *model, matrix);
+			}
+		});
 	};
 	auto drawShadowCasters = [&](auto& shadowMap) {
 		forEachModel([&](Gyros::UUID, const Gyros::ModelComponent& model, const glm::mat4& matrix) {
@@ -358,6 +364,20 @@ static void Run() {
 			mesh.Bind();
 			mesh.Draw();
 		});
+	};
+	auto drawPbr = [&](Gyros::VertexContainer& mesh, const glm::mat4& matrix, const Gyros::MaterialComponent& material) {
+		pbrShader.SetUniform("model", matrix);
+		pbrShader.SetUniform("normalMatrix", glm::transpose(glm::inverse(glm::mat3(matrix))));
+		pbrShader.SetUniform("baseColor", material.color);
+		pbrShader.SetUniform("metallic", material.metallic);
+		pbrShader.SetUniform("roughness", material.roughness);
+		pbrShader.SetUniform("emission", material.emission);
+		materialTexture(material.colorTexture).Bind(COLOR_TEXTURE_SLOT);
+		materialTexture(material.metallicTexture).Bind(METALLIC_TEXTURE_SLOT);
+		materialTexture(material.roughnessTexture).Bind(ROUGHNESS_TEXTURE_SLOT);
+		materialTexture(material.emissionTexture).Bind(EMISSION_TEXTURE_SLOT);
+		mesh.Bind();
+		mesh.Draw();
 	};
 
 	while (!Gyros::ShouldClose()) {
@@ -460,21 +480,16 @@ static void Run() {
 		spotShadows.Bind(pbrShader, SPOT_SHADOW_MAP_SLOT);
 
 		forEachModel([&](Gyros::UUID entity, const Gyros::ModelComponent& model, const glm::mat4& matrix) {
-			auto* materialPayload = reinterpret_cast<Gyros::MaterialComponent*>(ecs.GetComponent(entity, Gyros::MATERIAL_COMPONENT));
-			Gyros::MaterialComponent material = materialPayload ? *materialPayload : Gyros::MaterialComponent{};
-			pbrShader.SetUniform("model", matrix);
-			pbrShader.SetUniform("normalMatrix", glm::transpose(glm::inverse(glm::mat3(matrix))));
-			pbrShader.SetUniform("baseColor", material.color);
-			pbrShader.SetUniform("metallic", material.metallic);
-			pbrShader.SetUniform("roughness", material.roughness);
-			pbrShader.SetUniform("emission", material.emission);
-			materialTexture(material.colorTexture).Bind(COLOR_TEXTURE_SLOT);
-			materialTexture(material.metallicTexture).Bind(METALLIC_TEXTURE_SLOT);
-			materialTexture(material.roughnessTexture).Bind(ROUGHNESS_TEXTURE_SLOT);
-			materialTexture(material.emissionTexture).Bind(EMISSION_TEXTURE_SLOT);
-			Gyros::VertexContainer& mesh = assets.GetModel(model.modelID);
-			mesh.Bind();
-			mesh.Draw();
+			auto* material = reinterpret_cast<Gyros::MaterialComponent*>(ecs.GetComponent(entity, Gyros::MATERIAL_COMPONENT));
+			drawPbr(assets.GetModel(model.modelID), matrix, material ? *material : Gyros::MaterialComponent{});
+		});
+		forEachWithTransform(Gyros::POINT_LIGHT_COMPONENT, [&](Gyros::UUID, Gyros::BYTE* payload, const glm::mat4& matrix) {
+			auto* light = reinterpret_cast<Gyros::PointLightComponent*>(payload);
+			drawPbr(assets.GetModel(sphereModel), matrix, { .color = glm::vec3(0.0f), .roughness = 1.0f, .emission = light->radiance });
+		});
+		forEachWithTransform(Gyros::SPOT_LIGHT_COMPONENT, [&](Gyros::UUID, Gyros::BYTE* payload, const glm::mat4& matrix) {
+			auto* light = reinterpret_cast<Gyros::SpotLightComponent*>(payload);
+			drawPbr(assets.GetModel(pyramidModel), matrix, { .emissionTexture = flashlightEmission, .color = glm::vec3(0.2f), .metallic = 1.0f, .roughness = 0.4f, .emission = light->radiance });
 		});
 
 		Gyros::Texture& bloomTexture = bloom.Apply(*hdrColor);
@@ -488,6 +503,25 @@ static void Run() {
 		bloomTexture.Bind(1);
 		screenTriangle.Bind();
 		screenTriangle.Draw();
+
+		wireframeShader.Use();
+		wireframeShader.SetUniform("cameraView", view);
+		wireframeShader.SetUniform("cameraProjection", projection);
+		wireframeShader.SetUniform("color", CAMERA_WIREFRAME_COLOR);
+		hdrDepth->Bind(0);
+		glLineWidth(CAMERA_WIREFRAME_WIDTH);
+		glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+		Gyros::VertexContainer& cameraMesh = assets.GetModel(pyramidModel);
+		cameraMesh.Bind();
+		forEachWithTransform(Gyros::LENS_COMPONENT, [&](Gyros::UUID entity, Gyros::BYTE*, const glm::mat4& matrix) {
+			if (entity == ACTIVE_CAMERA) {
+				return;
+			}
+			wireframeShader.SetUniform("model", matrix);
+			cameraMesh.Draw();
+		});
+		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+		glLineWidth(1.0f);
 
 		Gyros::EndFrame();
 	}

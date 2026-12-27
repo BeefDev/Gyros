@@ -11,7 +11,7 @@
 namespace Gyros {
 
 	enum class AssetSource : DWORD {
-		MESH_FILE, TEXTURE_FILE, SPHERE,
+		MESH_FILE, TEXTURE_FILE,
 		ENVIRONMENT_SKYBOX, ENVIRONMENT_IRRADIANCE, ENVIRONMENT_PREFILTERED
 	};
 
@@ -20,8 +20,12 @@ namespace Gyros {
 		std::filesystem::path path;
 		bool srgb = true;
 		bool generateMipmaps = true;
-		DWORD segments = 64;
-		DWORD rings = 32;
+	};
+
+	struct EnvironmentTextures {
+		UUID skybox;
+		UUID irradiance;
+		UUID prefiltered;
 	};
 
 	class AssetRegistry {
@@ -30,13 +34,32 @@ namespace Gyros {
 		std::unordered_map<UUID, Texture> m_textures;
 		std::unordered_map<UUID, LoadParams> m_loadParams;
 
-	public:
 		UUID Add(VertexContainer&& model, const LoadParams& params, UUID id = UUID());
 		UUID Add(Texture&& texture, const LoadParams& params, UUID id = UUID());
-		bool HasModel(UUID id) const;
-		bool HasTexture(UUID id) const;
-		VertexContainer& GetModel(UUID id);
-		Texture& GetTexture(UUID id);
-		const std::unordered_map<UUID, LoadParams>& GetLoadParams() const;
+
+	public:
+		UUID LoadMesh(const std::filesystem::path& path, UUID id = UUID());
+		UUID LoadTexture(const std::filesystem::path& path, bool srgb = true, bool generateMipmaps = true, UUID id = UUID());
+		EnvironmentTextures LoadEnvironment(const std::filesystem::path& path, bool recompute = false, bool cache = true, EnvironmentTextures ids = {});
+
+		bool HasModel(UUID id) const {
+			return m_models.contains(id);
+		}
+
+		bool HasTexture(UUID id) const {
+			return m_textures.contains(id);
+		}
+
+		VertexContainer& GetModel(UUID id) {
+			return m_models.at(id);
+		}
+
+		Texture& GetTexture(UUID id) {
+			return m_textures.at(id);
+		}
+
+		const std::unordered_map<UUID, LoadParams>& GetLoadParams() const {
+			return m_loadParams;
+		}
 	};
 }

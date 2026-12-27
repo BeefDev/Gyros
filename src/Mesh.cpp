@@ -4,7 +4,6 @@
 
 #include <glad/glad.h>
 #include <algorithm>
-#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -181,45 +180,5 @@ namespace Gyros {
 		triangle.UploadIndices(static_cast<DWORD>(indices.size()), indices.data());
 		triangle.SetLayout({ { GL_FLOAT, 2, 0 } });
 		return triangle;
-	}
-
-	VertexContainer VertexContainer::CreateSphere(DWORD segments, DWORD rings) {
-		if (segments < 3 || rings < 2) {
-			throw std::invalid_argument("VertexContainer::CreateSphere needs at least 3 segments and 2 rings");
-		}
-
-		const float pi = 3.14159265358979f;
-		std::vector<float> vertices;
-		std::vector<DWORD> indices;
-		vertices.reserve(static_cast<size_t>(rings + 1) * (segments + 1) * 8);
-		indices.reserve(static_cast<size_t>(rings) * segments * 6);
-
-		for (DWORD ring = 0; ring <= rings; ring++) {
-			float theta = pi * static_cast<float>(ring) / static_cast<float>(rings);
-			for (DWORD segment = 0; segment <= segments; segment++) {
-				float phi = 2.0f * pi * static_cast<float>(segment) / static_cast<float>(segments);
-				float x = std::sin(theta) * std::cos(phi);
-				float y = std::cos(theta);
-				float z = std::sin(theta) * std::sin(phi);
-				float u = 1.0f - static_cast<float>(segment) / static_cast<float>(segments);
-				float v = 1.0f - static_cast<float>(ring) / static_cast<float>(rings);
-				vertices.insert(vertices.end(), { x, y, z, x, y, z, u, v });
-			}
-		}
-
-		for (DWORD ring = 0; ring < rings; ring++) {
-			for (DWORD segment = 0; segment < segments; segment++) {
-				DWORD current = ring * (segments + 1) + segment;
-				DWORD below = current + segments + 1;
-				indices.insert(indices.end(), { current, below, current + 1, current + 1, below, below + 1 });
-			}
-		}
-
-		VertexContainer sphere(GeometryType::TRIANGLES);
-		sphere.Bind();
-		sphere.UploadData(static_cast<DWORD>(vertices.size() * sizeof(float)), vertices.data());
-		sphere.UploadIndices(static_cast<DWORD>(indices.size()), indices.data());
-		sphere.SetLayout({ { GL_FLOAT, 3, 0 }, { GL_FLOAT, 3, 3 * sizeof(float) }, { GL_FLOAT, 2, 6 * sizeof(float) } });
-		return sphere;
 	}
 }

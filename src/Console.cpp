@@ -208,10 +208,6 @@ namespace Gyros::Console {
 		}
 	}
 
-	bool IsOpen() {
-		return s_mode != Mode::CLOSED;
-	}
-
 	static void AddCommand(const std::string& name, std::string usage, const std::string& description, std::function<bool(std::string_view)> handler) {
 		std::string key = ToLower(name);
 		if (key.empty() || IsBuiltIn(key)) {
@@ -232,13 +228,6 @@ namespace Gyros::Console {
 	void RegisterCommand(const std::string& name, const std::string& description, std::function<bool(float)> handler) {
 		AddCommand(name, "<float>", description, [handler = std::move(handler)](std::string_view args) {
 			std::optional<float> value = ParseFloat(args);
-			return value.has_value() && handler(*value);
-		});
-	}
-
-	void RegisterCommand(const std::string& name, const std::string& description, std::function<bool(const glm::vec3&)> handler) {
-		AddCommand(name, "{x,y,z}", description, [handler = std::move(handler)](std::string_view args) {
-			std::optional<glm::vec3> value = ParseVec3(args);
 			return value.has_value() && handler(*value);
 		});
 	}
@@ -284,10 +273,6 @@ namespace Gyros::Console {
 			std::optional<std::vector<std::string_view>> tokens = Tokenize(args);
 			return tokens.has_value() && handler(std::span<const std::string_view>(*tokens));
 		});
-	}
-
-	void UnregisterCommand(const std::string& name) {
-		s_registry.erase(ToLower(name));
 	}
 
 	static void PrintHelp() {
@@ -445,9 +430,6 @@ namespace Gyros::Console {
 
 	static int PageLines() {
 		glm::ivec2 size = GetFramebufferSize();
-		if (s_lineHeight <= 0.0f) {
-			return 1;
-		}
 		return std::max(1, static_cast<int>(size.y * LARGE_PANEL_FRACTION / s_lineHeight) - 3);
 	}
 
@@ -542,26 +524,34 @@ namespace Gyros::Console {
 				if (key.action == GLFW_RELEASE) {
 					return false;
 				}
+				if (s_mode == Mode::CLOSED) {
+					return false;
+				}
 				if (key.keyCode == GLFW_KEY_TAB) {
 					if (key.action == GLFW_PRESS) {
-						s_mode = s_mode == Mode::CLOSED ? Mode::SMALL : s_mode == Mode::SMALL ? Mode::LARGE : Mode::CLOSED;
+						s_mode = s_mode == Mode::SMALL ? Mode::LARGE : Mode::SMALL;
 						s_scroll = 0;
 						ResetCaret();
 					}
 					return true;
 				}
-				if (s_mode == Mode::CLOSED) {
-					return false;
-				}
 				HandleKey(key.keyCode, key.mods);
 				return true;
 			}
 			case CHAR_EVENT: {
-				if (s_mode == Mode::CLOSED) {
-					return false;
-				}
 				CharPayload character;
 				std::memcpy(&character, event.payload, sizeof(character));
+				if (s_mode == Mode::CLOSED) {
+					if (character.codepoint != '/') {
+						return false;
+					}
+					s_mode = Mode::SMALL;
+					s_scroll = 0;
+					ResetCaret();
+					if (!s_input.empty()) {
+						return true;
+					}
+				}
 				if (character.codepoint >= 32 && character.codepoint <= 126) {
 					char c = static_cast<char>(character.codepoint);
 					InsertText(std::string_view(&c, 1));

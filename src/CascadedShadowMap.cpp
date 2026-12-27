@@ -1,4 +1,4 @@
-#include "CascadedShadowMap.h"
+#include "ShadowMaps.h"
 
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>

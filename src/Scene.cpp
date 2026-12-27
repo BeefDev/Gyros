@@ -1,5 +1,7 @@
-#include "Scene.h"
-#include "Loaders.h"
+#include "Gyros.h"
+#include "AssetRegistry.h"
+#include "common.h"
+#include "ECS.h"
 
 #include <cstring>
 #include <exception>
@@ -16,7 +18,7 @@
 namespace Gyros {
 
 	static constexpr char SCENE_MAGIC[4] = { 'G', 'Y', 'S', 'C' };
-	static constexpr DWORD SCENE_VERSION = 1;
+	static constexpr DWORD SCENE_VERSION = 2;
 	static constexpr DWORD MAX_PATH_BYTES = 32768;
 
 	struct SavedAsset {
@@ -57,29 +59,19 @@ namespace Gyros {
 		return value;
 	}
 
-	static std::filesystem::path ToStoredPath(const std::filesystem::path& path, const std::filesystem::path& resourceRoot) {
-		if (path.empty()) {
-			return path;
-		}
-		std::filesystem::path relative = path.lexically_normal().lexically_relative(resourceRoot.lexically_normal());
+	static std::filesystem::path ToStoredPath(const std::filesystem::path& path) {
+		std::filesystem::path relative = path.lexically_normal().lexically_relative(RESOURCES);
 		if (relative.empty()) {
-			throw std::runtime_error("Asset path " + path.string() + " cannot be stored relative to " + resourceRoot.string());
+			throw std::runtime_error("Asset path " + path.string() + " cannot be stored relative to " + RESOURCES.string());
 		}
 		return relative;
 	}
 
-	static std::filesystem::path FromStoredPath(const std::filesystem::path& path, const std::filesystem::path& resourceRoot) {
-		if (path.empty() || path.is_absolute()) {
-			return path;
-		}
-		return (resourceRoot / path).lexically_normal();
-	}
-
-	void SaveScene(const std::filesystem::path& file, const ECS& ecs, const AssetRegistry& assets, UUID activeCamera, const std::filesystem::path& resourceRoot) {
+	void SaveScene(const std::filesystem::path& file, const ECS& ecs, const AssetRegistry& assets, UUID activeCamera) {
 		const auto& loadParams = assets.GetLoadParams();
 		std::unordered_map<UUID, std::u8string> storedPaths;
 		for (const auto& [id, params] : loadParams) {
-			storedPaths.emplace(id, ToStoredPath(params.path, resourceRoot).generic_u8string());
+			storedPaths.emplace(id, ToStoredPath(params.path).generic_u8string());
 		}
 
 		if (file.has_parent_path()) {
@@ -103,8 +95,6 @@ namespace Gyros {
 			out.write(reinterpret_cast<const char*>(path.data()), static_cast<std::streamsize>(path.size()));
 			Write(out, static_cast<BYTE>(params.srgb));
 			Write(out, static_cast<BYTE>(params.generateMipmaps));
-			Write(out, params.segments);
-			Write(out, params.rings);
 		}
 
 		const auto& pools = ecs.GetPools();
@@ -125,10 +115,10 @@ namespace Gyros {
 	}
 
 	static void WarnAssetFailure(const std::filesystem::path& path, const char* reason) {
-		std::cerr << "Warning: failed to load asset " << (path.empty() ? std::string("<procedural>") : path.string()) << ": " << reason << '\n';
+		std::cerr << "Warning: failed to load asset " << path.string() <<": " << reason << '\n';
 	}
 
-	UUID LoadScene(const std::filesystem::path& file, ECS& ecs, AssetRegistry& assets, const std::filesystem::path& resourceRoot) {
+	UUID LoadScene(const std::filesystem::path& file, ECS& ecs, AssetRegistry& assets) {
 		std::ifstream in(file, std::ios::binary);
 		if (!in) {
 			throw std::runtime_error("Failed to open scene " + file.string());
@@ -158,11 +148,9 @@ namespace Gyros {
 			if (!in) {
 				throw std::runtime_error("Scene file is truncated");
 			}
-			asset.params.path = FromStoredPath(std::filesystem::path(path), resourceRoot);
+			asset.params.path = (RESOURCES / std::filesystem::path(path)).lexically_normal();
 			asset.params.srgb = Read<BYTE>(in) != 0;
 			asset.params.generateMipmaps = Read<BYTE>(in) != 0;
-			asset.params.segments = Read<DWORD>(in);
-			asset.params.rings = Read<DWORD>(in);
 		}
 
 		std::vector<SavedPool> savedPools(Read<DWORD>(in));
@@ -189,13 +177,10 @@ namespace Gyros {
 			try {
 				switch (params.source) {
 					case AssetSource::MESH_FILE:
-						LoadMesh(assets, params.path, asset.id);
+						assets.LoadMesh(params.path, asset.id);
 						break;
 					case AssetSource::TEXTURE_FILE:
-						LoadTexture(assets, params.path, params.srgb, params.generateMipmaps, asset.id);
-						break;
-					case AssetSource::SPHERE:
-						CreateSphere(assets, params.segments, params.rings, asset.id);
+						assets.LoadTexture(params.path, params.srgb, params.generateMipmaps, asset.id);
 						break;
 					case AssetSource::ENVIRONMENT_SKYBOX:
 					case AssetSource::ENVIRONMENT_IRRADIANCE:
@@ -232,7 +217,7 @@ namespace Gyros {
 				ids.prefiltered = *group.prefiltered;
 			}
 			try {
-				LoadEnvironment(assets, group.path, false, true, ids);
+				assets.LoadEnvironment(group.path, false, true, ids);
 			} catch (const std::exception& e) {
 				WarnAssetFailure(group.path, e.what());
 			}

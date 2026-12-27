@@ -332,14 +332,6 @@ namespace Gyros {
 		m_format(other.m_format) {
 	}
 
-	DWORD Texture::GetWidth(DWORD mip) const {
-		return mip >= 32 ? 1 : std::max<DWORD>(1, m_width >> mip);
-	}
-
-	DWORD Texture::GetHeight(DWORD mip) const {
-		return mip >= 32 ? 1 : std::max<DWORD>(1, m_height >> mip);
-	}
-
 	void Texture::UploadData(ImageFormat format, const BYTE* data, std::size_t byteCount, DWORD mip, DWORD layer) {
 		Upload(*this, format, GL_UNSIGNED_BYTE, data, byteCount, mip, layer);
 	}

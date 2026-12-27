@@ -1,4 +1,3 @@
-#include "DebugCommands.h"
 #include "Console.h"
 #include "Internal.h"
 
@@ -237,7 +236,7 @@ namespace Gyros {
 
 	static bool AssetMatchesType(AssetSource source, FieldType type) {
 		switch (type) {
-			case FieldType::MODEL: return source == AssetSource::MESH_FILE || source == AssetSource::SPHERE;
+			case FieldType::MODEL: return source == AssetSource::MESH_FILE;
 			case FieldType::TEXTURE: return source == AssetSource::TEXTURE_FILE;
 			case FieldType::CUBEMAP: return source == AssetSource::ENVIRONMENT_SKYBOX || source == AssetSource::ENVIRONMENT_IRRADIANCE || source == AssetSource::ENVIRONMENT_PREFILTERED;
 			default: return false;
@@ -247,7 +246,6 @@ namespace Gyros {
 	static std::string AssetName(const LoadParams& params) {
 		std::string stem = params.path.stem().string();
 		switch (params.source) {
-			case AssetSource::SPHERE: return "sphere";
 			case AssetSource::ENVIRONMENT_SKYBOX: return stem + "_skybox";
 			case AssetSource::ENVIRONMENT_IRRADIANCE: return stem + "_irradiance";
 			case AssetSource::ENVIRONMENT_PREFILTERED: return stem + "_prefiltered";
@@ -544,7 +542,7 @@ namespace Gyros {
 		Console::Print(text);
 	}
 
-	void RegisterDebugCommands(ECS& ecs, AssetRegistry& assets, std::function<bool(UUID)> isProtected) {
+	void Console::RegisterDebugCommands(ECS& ecs, AssetRegistry& assets, std::function<bool(UUID)> isProtected) {
 		s_selected = UUID(0);
 
 		Console::RegisterCommand("ents", "list entities and their components", "[component]", [&ecs](Args args) {

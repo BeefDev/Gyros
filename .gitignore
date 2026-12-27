@@ -5,3 +5,4 @@ CMakeUserPresets.json
 resources/environments/*_IRRADIANCE.bin
 resources/environments/*_PREFILTERED.bin
 resources/environments/BRDF.png
+/Gyros.exe

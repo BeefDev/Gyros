@@ -80,22 +80,25 @@ endforeach()
 # ---------------------------------------------------------------------------
 # Executable
 # ---------------------------------------------------------------------------
-file(GLOB_RECURSE GYROS_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
-file(GLOB_RECURSE GYROS_HEADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/include/*.h ${CMAKE_SOURCE_DIR}/include/*.hpp)
-file(GLOB_RECURSE GYROS_PRIVATE_HEADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.h)
+file(GLOB_RECURSE GYROS_SOURCES CONFIGURE_DEPENDS src/*.cpp)
+file(GLOB_RECURSE GYROS_HEADERS CONFIGURE_DEPENDS include/*.h include/*.hpp)
+file(GLOB_RECURSE GYROS_PRIVATE_HEADERS CONFIGURE_DEPENDS src/*.h)
 
 add_executable(Gyros ${GYROS_SOURCES} ${GYROS_HEADERS} ${GYROS_PRIVATE_HEADERS})
 
-target_include_directories(Gyros PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_include_directories(Gyros PRIVATE include)
 target_link_libraries(Gyros PRIVATE glfw glad glm::glm stb_image assimp::assimp opengl32)
-target_compile_definitions(Gyros PRIVATE GLFW_INCLUDE_NONE NOMINMAX WIN32_LEAN_AND_MEAN GYROS_RESOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(Gyros PRIVATE GLFW_INCLUDE_NONE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 if(MSVC)
     target_compile_options(Gyros PRIVATE /W4 /permissive- /utf-8 /MP)
 endif()
 
-source_group(TREE ${CMAKE_SOURCE_DIR}/src     PREFIX "src"     FILES ${GYROS_SOURCES} ${GYROS_PRIVATE_HEADERS})
-source_group(TREE ${CMAKE_SOURCE_DIR}/include PREFIX "include" FILES ${GYROS_HEADERS})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src     PREFIX "src"     FILES ${GYROS_SOURCES} ${GYROS_PRIVATE_HEADERS})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/include PREFIX "include" FILES ${GYROS_HEADERS})
 
-set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Gyros)
-set_target_properties(Gyros PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Gyros)
+set_target_properties(Gyros PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_SOURCE_DIR}>"
+    PDB_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    VS_DEBUGGER_WORKING_DIRECTORY "$(ProjectDir)..")

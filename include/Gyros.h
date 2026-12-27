@@ -2,12 +2,20 @@
 
 #include "common.h"
 #include "Event.h"
-#include "RenderState.h"
+#include "UUID.h"
 
 #include <glm/glm.hpp>
+#include <filesystem>
 #include <string>
 
 namespace Gyros {
+
+	class AssetRegistry;
+	class ECS;
+
+	enum class BlendMode {
+		NONE, ADDITIVE, ALPHA
+	};
 
 	void Init(unsigned int width, unsigned int height, const std::string& title);
 	void Exit();
@@ -23,6 +31,9 @@ namespace Gyros {
 	void EndFrame();
 
 	void BindScreen(bool depthTest = true, bool stencilTest = false, bool srgb = false, BlendMode blend = BlendMode::NONE);
+
+	void SaveScene(const std::filesystem::path& file, const ECS& ecs, const AssetRegistry& assets, UUID activeCamera);
+	UUID LoadScene(const std::filesystem::path& file, ECS& ecs, AssetRegistry& assets);
 
 	enum WindowEventType : DWORD {
 		WINDOW_RESIZE_EVENT = 1,

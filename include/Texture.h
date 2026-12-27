@@ -3,6 +3,7 @@
 #include "common.h"
 
 #include <cstddef>
+#include <algorithm>
 
 namespace Gyros {
 
@@ -54,8 +55,13 @@ namespace Gyros {
 			return m_type;
 		}
 
-		DWORD GetWidth(DWORD mip = 0) const;
-		DWORD GetHeight(DWORD mip = 0) const;
+		DWORD GetWidth(DWORD mip = 0) const {
+			return mip >= 32 ? 1 : std::max<DWORD>(1, m_width >> mip);
+		}
+
+		DWORD GetHeight(DWORD mip = 0) const {
+			return mip >= 32 ? 1 : std::max<DWORD>(1, m_height >> mip);
+		}
 
 		DWORD GetDepth() const {
 			return m_depth;

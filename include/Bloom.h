@@ -22,7 +22,7 @@ namespace Gyros {
 		DWORD m_height = 0;
 
 	public:
-		float filterRadius = 0.005f;
+		float filterRadius = 0.0025f;
 
 		Bloom(DWORD width, DWORD height, DWORD levelCount = 6);
 
