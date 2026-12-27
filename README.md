@@ -111,7 +111,6 @@ resources/
   fonts/            JetBrains Mono (OFL) for the console
   scenes/           demo.gysc
 
-OLD_CONTEXT/        original reference shaders (not built)
 external/           glad, stb implementation units
 ```
 
